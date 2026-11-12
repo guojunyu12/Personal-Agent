@@ -23,6 +23,7 @@ from app.agent.harness.admin import AdminPrincipal, AuditedAdminRoute, require_a
 from app.data_access.public import PublicWriteForbidden
 from app.observability.middleware import TraceMiddleware
 from app.agent.harness.leak import public_profile
+from app.fitness.api import router as fitness_router
 from app.channels import (
     apply_auto_bindings,
     bind_channel,
@@ -1819,3 +1820,4 @@ if __name__ == "__main__":
 
 from app.agent.schedules.api import router as schedules_router
 app.include_router(schedules_router)
+app.include_router(fitness_router)

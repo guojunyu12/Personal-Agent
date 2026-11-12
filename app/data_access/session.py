@@ -28,6 +28,7 @@ _PRIVATE_TABLES = {
     "channel_bindings", "channel_link_tokens", "user_secrets",
     "user_schedules", "user_schedule_runs", "user_schedule_proposals", "user_activity",
     "proactive_items", "proactive_runs", "memory_facts", "memory_migration_receipts", "turn_results",
+    "fitness_profiles", "fitness_goals", "health_constraints",
 }
 
 

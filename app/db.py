@@ -65,6 +65,7 @@ _schema_lock = threading.RLock()
 
 
 def init_db() -> None:
+    from app.fitness import models as fitness_models  # noqa: F401
     from app.agent.schedules import models as schedule_models  # noqa: F401
     from app.admin.models import AdminChangeLog, AdminUserFlag  # noqa: F401
     from app.data_access.memory_facts import MemoryFact  # noqa: F401
