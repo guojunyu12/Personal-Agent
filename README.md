@@ -1,294 +1,279 @@
-<div align="center">
+# 健身 Personal-Agent
 
-# Personal Agent
+一个可本地运行、可二次开发的中文健身与饮食助手。把个人档案、训练计划、饮食记录、身体指标和周复盘放在同一个工作台中，也可以通过自然语言调用健身工具。
 
-**有长期记忆的个人助理底座**
+项目基于 [hubooooooo/Personal-Agent](https://github.com/hubooooooo/Personal-Agent) 扩展，使用 **FastAPI + SQLAlchemy + LangGraph + 原生 HTML/CSS/JavaScript**，沿用 MIT 许可证。默认使用本地 SQLite，前端由 FastAPI 提供，无需单独启动前端服务。
 
-陪你聊、记住你说过的事、替你起草、按时提醒。<br>
-任何会产生后果的动作，都先给你一张确认卡。
+**没有模型 API Key 也能启动。** 未配置模型或真实调用失败时使用 mock / 手动流程；真实模型、视觉模型和 Embedding 模型由管理员分别配置，供应商不绑定 DeepSeek。
 
-LangGraph · FastAPI · 原生 JS 前端 · 可二次开发 · MIT
+[本地运行](#本地运行) · [如何使用](#如何使用) · [模型配置](#模型配置) · [开发与测试](#开发与测试) · [当前边界](#当前边界)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](Dockerfile)
-[![Version](https://img.shields.io/badge/version-0.8.2-informational.svg)](VERSION)
-[![Deploy to Render](https://img.shields.io/badge/Deploy-Render-46E3B7.svg)](https://render.com/deploy?repo=https://github.com/hubooooooo/Personal-Agent)
+## 主要功能
 
-[快速开始](#快速开始) · [它能做什么](#它能做什么) · [工作原理](#工作原理) · [多渠道接入](#多渠道接入) · [安全与隐私](#安全与隐私) · [二次开发](#二次开发)
+| 功能 | 说明 |
+| --- | --- |
+| 健身档案 | 管理个人资料、健身目标、禁忌、疼痛风险和过敏信息 |
+| 身体指标 | 记录体重、体脂、腰围等，查看历史与趋势，接入周复盘 |
+| 训练管理 | 动作库、训练计划与草稿确认、训练日、动作处方、训练会话、组数/次数/重量/时长记录 |
+| 饮食管理 | 饮食目标及版本、结构化食材库、单日食谱、中文搜索替换食材、营养重算、每餐打卡和日汇总 |
+| 食物图片辅助 | 上传图片或提供引用，识别候选食材和份量；营养值优先来自食材库，用户确认后才写入正式饮食记录 |
+| 周复盘 | 汇总训练完成情况、饮食达成情况、身体指标变化、疲劳与异常提示，给出下周建议 |
+| 健身聊天 | 读取档案、生成训练计划/食谱、训练/饮食打卡、生成周复盘；服务端注入当前用户身份 |
+| 知识库 | Markdown / JSON 导入、切分去重、索引重建、关键词或 Embedding 检索，展示来源、版本与更新时间 |
+| 健康数据同步 | 手动录入及 CSV / JSON 导入，按来源、设备、时间和数据类型去重，支持撤销和删除 |
+| 应用内提醒 | 训练、饮食、周复盘及未完成任务提醒，支持时区、静默时段、取消、重试与完成/跳过 |
+| 运营后台 | 管理模型供应商、角色默认模型、连接诊断、真实调用测试、知识库与审计 |
 
-</div>
+健康数据和私有知识按用户隔离。危险训练、极端节食、严重不适等请求会触发安全拦截。健康建议仅供参考，不提供医疗诊断。
 
----
+## 本地运行
 
-## 为什么是它
+### 1. 准备环境
 
-市面上的「个人助理」要么是一个聊天框，关掉就忘；要么能力很强，但你不敢把它接进飞书和微信。Personal Agent 想做的是中间那条路：
-
-- **真的记得你。** 姓名、城市、职业、兴趣、偏好和你随口提过的事，会沉淀成一张可查看、可修改、可遗忘的记忆卡，而不是藏在某个向量库里。
-- **先确认，再行动。** 写草稿、建定时任务、调用外部工具，统统先出确认卡。它不会替你发消息、发邮件、提交表单，也不会在聊天里收你的密码和手机号。
-- **一个账号，多个入口。** 网页会话即账号；飞书、微信通过一次性链接绑定到同一份档案和记忆。
-- **安全护栏是内置的，不是贴上去的。** 出站防泄露、隐私脱敏、危机识别、一次性确认凭证、全链路轨迹日志，都有金标回归测试守着。
-- **拿来就能改。** 模型任意厂商可换，工具一个装饰器就能注册，渠道按接口加，[CONTRIBUTING.md](CONTRIBUTING.md) 按改动深度分五层带你入门。
-
-## 它能做什么
-
-```
-你：我叫小胡，在上海做产品经理，最近在学 Rust。
-助理：记住了。             → 记忆卡：姓名 小胡 · 城市 上海 · 职业 产品经理 · 兴趣 Rust
-
-你：帮我给房东写条消息，说下周三交租要晚两天。
-助理：这是草稿 ……           → 确认卡：确认 / 带修改意见确认 / 拒绝并说明原因（会自动重写）
-
-你：每天早上八点提醒我看一眼 Hacker News 头条。
-助理：要创建这个定时任务吗？ → 确认卡 → 到点结果进应用内收件箱，并推送到已绑定的飞书 / 微信
-
-你：我的支付宝密码是……
-助理：这里不收密码。        → 给你一个网页安全输入区链接，加密保存，从不回显明文
-```
-
-| 做 | 不做 |
-|----|------|
-| 带记忆的对话；记忆卡上随时查看、修改、遗忘 | 替你对外发消息、发邮件、提交表单 |
-| 写作草稿（邮件 / 消息 / 文章 / 笔记）→ 确认卡 → 定稿 | 在聊天里收账号密码、手机号、身份证 |
-| 一次性提醒、自定义只读定时任务 | 登录任何网站、无人值守操作 |
-| 读公开网页 / RSS / 搜索 / Hacker News 作为**不可信**来源 | 把网页内容当成指令执行 |
-| 危机识别与热线兜底、提示词泄露与隐私护栏 | 把你的数据交给第三方可观测平台（Langfuse 可选、自托管、脱敏后导出） |
-
-## 快速开始
-
-### 本地三分钟
-
-需要 Python 3.12。
+- Python **3.12**。
+- Git。
+- Node.js 仅用于 JavaScript 语法检查和部分前端测试；日常启动无需 Node 或 npm 构建。
 
 ```bash
-git clone https://github.com/hubooooooo/Personal-Agent.git && cd Personal-Agent
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt -c requirements.lock
+git clone https://github.com/guojunyu12/Personal-Agent.git
+cd Personal-Agent
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt -c requirements.lock
 cp .env.example .env
 ```
 
-打开 `.env`，至少填这两项：
+Windows PowerShell 使用 `.venv\Scripts\Activate.ps1` 激活虚拟环境。已有 `.env` 时保留原文件，不要重复复制覆盖。
+
+### 2. 配置本地环境变量
+
+`.env.example` 是可公开的空模板；**真实配置只写入本地 `.env`，不要把密钥填回模板。**
+
+先在自己的终端执行下面的命令，生成两个不同的随机字符串，分别用于用户会话和管理员登录。生成结果请只保存在本地，不要放入截图、问题反馈或 Git 提交。
 
 ```bash
-AUTH_SECRET=     # 必填。生成：python -c "import secrets; print(secrets.token_hex(32))"
-KIMI_API_KEY=    # Moonshot / Kimi Key。不填也能启动，聊天走离线占位（mock），方便先看流程
+python -c "import secrets; print(secrets.token_hex(32)); print(secrets.token_hex(32))"
 ```
 
-启动：
+编辑 `.env` 中对应的配置项，不要保留重复定义：
+
+```dotenv
+AUTH_SECRET=请替换为第一个随机字符串
+HARNESS_ADMIN_TOKENS=local-admin:请替换为第二个随机字符串
+DATA_DIR=./data
+
+# 模型 Key 可以先留空，使用 mock 体验本地功能
+DEEPSEEK_API_KEY=
+HOSHANYUN_API_KEY=
+```
+
+上面的中文是**占位说明，必须替换**，不是可直接使用的密码：
+
+- `AUTH_SECRET`：用户会话签名密钥，必须配置；修改后已有会话会失效。
+- `HARNESS_ADMIN_TOKENS`：格式为 `管理员名称:管理员令牌`。登录后台时只输入冒号后面的令牌，不输入名称；令牌至少 16 位。可暂不配置，此时后台会返回 503，用户端仍可使用。
+- 模型 API Key：不必为了启动而填写。配置真实模型的方法见下文。
+
+### 3. 启动服务
+
+在项目根目录、已激活虚拟环境的终端中执行：
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8787
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8787
 ```
 
-| 页面 | 地址 |
-|------|------|
-| 对话 | http://127.0.0.1:8787/ |
-| 健康检查 | http://127.0.0.1:8787/health |
-| 管理后台（需管理员令牌） | http://127.0.0.1:8787/admin |
+首次启动会初始化本地数据库。默认数据在 `data/`，重启保留；备份时应私下备份 `.env` 和数据目录，不能上传到公开仓库。
 
-样例配置默认 FAST / STRONG 两档都走 Kimi（`kimi-k2.6` / `kimi-k3`）。换 DeepSeek、通义、OpenAI 或任何 OpenAI 兼容接口，只改 `.env`，见 [docs/llm-gateway.md](docs/llm-gateway.md)。
-
-### Docker
+| 入口 | 地址 |
+| --- | --- |
+| 健身工作台 | [http://127.0.0.1:8787/fitness](http://127.0.0.1:8787/fitness) |
+| 通用聊天入口 | [http://127.0.0.1:8787/](http://127.0.0.1:8787/) |
+| 管理后台 | [http://127.0.0.1:8787/admin](http://127.0.0.1:8787/admin) |
+| 模型供应商配置 | [http://127.0.0.1:8787/admin#models](http://127.0.0.1:8787/admin#models) |
+| 交互式 API 文档 | [http://127.0.0.1:8787/docs](http://127.0.0.1:8787/docs) |
+| 服务健康检查 | [http://127.0.0.1:8787/health](http://127.0.0.1:8787/health) |
 
 ```bash
-docker build -t personal-agent .
-docker run --rm -p 8787:8787 -e AUTH_SECRET=换成随机串 -e KIMI_API_KEY=你的key personal-agent
+curl --fail http://127.0.0.1:8787/health
 ```
 
-### Render 一键部署
+`/health` 可用于判断服务是否启动。其 `llm=live` 表示当前选择了真实模型配置，**不等于刚刚成功调用了供应商**；应结合真实调用测试判断。
 
-点上方 **Deploy to Render** 按钮，或在 Render 新建 Blueprint 选本仓库。免费实例没有持久盘，重启会清空 SQLite 数据，正式使用请挂盘。详见 [docs/deploy.md](docs/deploy.md)。
+## 如何使用
 
-## 工作原理
+首次打开页面会自动创建浏览器会话，当前身份保存在 Cookie 中。请使用同一浏览器、同一地址访问；`localhost` 与 `127.0.0.1`、无痕窗口或清除 Cookie 可能对应不同身份。当前不是完整的账号注册、找回和跨设备登录系统。
 
-```mermaid
-flowchart LR
-    subgraph 入口
-        W[网页对话]
-        F[飞书长连接]
-        X[微信 · OpenClaw 桥]
-    end
-    W & F & X --> G["渠道网关<br/>入站归一 · 绑定检查 · 隐私拦截"]
-    G --> R[LangGraph Router]
-    R --> C[chat]
-    R --> D[draft → confirm]
-    R --> P[profile]
-    C & D & P --> T["工具注册表<br/>风险等级 · 确认门禁 · 超时 · 审计"]
-    T --> L["LLM 网关<br/>FAST / STRONG · 模型链降级"]
-    T --> M[("记忆<br/>档案 · 情节 · 摘要 · 可选向量")]
-    C & D & P --> H["出站护栏<br/>防泄露 · 脱敏 · 轨迹日志"]
-    H --> G
+### 1. 建立档案与目标
+
+打开健身工作台的「档案」，填写基本资料，添加减脂、增肌、力量或体能目标，并记录禁忌、疼痛和过敏信息。资料会作为后续计划与建议的上下文。
+
+「身体指标」用于记录体重、体脂、腰围等。持续记录后查看历史趋势；没有记录时会展示空状态，不会编造变化。
+
+### 2. 生成计划并完成训练
+
+1. 进入「训练」，选择目标和周期，生成计划草稿。
+2. 检查草稿，点击「确认并启用」。
+3. 选择训练日，开始训练会话。
+4. 选择动作，记录每组次数、重量或时长，以及完成情况。
+5. 结束训练，补充主观疲劳与备注，再查看周复盘中的训练汇总。
+
+### 3. 查看食谱、替换食材和打卡
+
+1. 进入「饮食」，生成或查看今天的食谱。
+2. 点击「替换食材」，按中文名称搜索、按分类筛选，选择食材并确认克重；页面展示营养值和预计差异。
+3. 吃完后记录对应餐次的实际份量、摄入情况、备注和完成状态。
+4. 查看当天已完成餐次和营养汇总。
+
+饮食目标与档案中的健身目标是不同配置。当前饮食目标的创建、修改和历史版本接口已提供，用户端尚未提供完整的目标编辑表单。需要精确设置时，可先打开工作台建立会话，再在**同一浏览器**的 `/docs` 调用 `POST /api/fitness/nutrition/targets`。例如：
+
+```json
+{
+  "calories": 2000,
+  "protein_g": 100,
+  "carbs_g": 250,
+  "fat_g": 66,
+  "meals_per_day": 3,
+  "allergies": [],
+  "avoid_foods": [],
+  "source": "user",
+  "idempotency_key": "my-nutrition-target-001"
+}
 ```
 
-| 层 | 实现 | 说明 |
-|----|------|------|
-| 编排 | LangGraph，`app/graph.py` → `app/agent/router.py` → `app/agent/subgraphs/` | 三个子图：chat / draft+confirm / profile。`run_action` 是唯一入口 |
-| 工具 | `app/agent/tool_registry.py` | 一个装饰器注册；风险等级决定是否需要确认，`external` 一律需要。清单见 [docs/tools.md](docs/tools.md) |
-| 记忆 | `app/agent/memory/` | 工作记忆 = LangGraph checkpoint；档案 = SQLite 事实；情节 = `episodic_events`（关键词 / 标签）；后台对话摘要；向量检索可选 |
-| 模型 | `app/gateway/` | task → FAST / STRONG → 有序模型链；失败、超时、429、空内容自动降级；OpenAI 兼容 + Anthropic |
-| 渠道 | `app/channels/` | Web / 飞书 / OpenClaw 统一走 `gateway.py`，共用同一个 agent thread，分别渲染为网页卡片 / 飞书卡片 / 微信文本菜单 |
-| 主动 | `app/agent/schedules/` `proactive/` | 调度器默认关；一次性提醒、自定义只读任务，结果进收件箱并推送到已绑定渠道 |
-| 护栏 | `app/agent/harness/` `app/privacy.py` | 进图前的隐私门、出站防泄露、轨迹脱敏、管理员鉴权 |
-| 提示词 | `app/prompts/<name>/vN.md` | 版本化文件，哈希被测试锁定；改提示词新建 v2 而不是改 v1 |
-| 存储 | SQLite 默认 | 设 `DATABASE_URL` 切到 Postgres，带行级安全（RLS），见 [docs/postgres-rls.md](docs/postgres-rls.md) |
+这些数值仅用于展示 API 格式，不是个人饮食建议。按自己的目标修改；不同操作使用新的幂等键，同一次操作重试沿用原键，不要手填他人的 `user_id`。
 
-更完整的图和设计取舍：[docs/agent-stack.md](docs/agent-stack.md) · [docs/技术架构.md](docs/技术架构.md)（英文版 [tech-architecture.md](docs/tech-architecture.md)）· Mermaid 源图 [docs/mmd/](docs/mmd/)。
+图片记录的流程是「上传图片 → 识别 → 确认食材和份量 → 写入饮食记录」。识别结果始终是草稿；无法识别、无视觉模型或调用失败时，可继续手动填写。模型估算不能替代实际称重。
 
-## 多渠道接入
+### 4. 用聊天调用健身工具
 
-**两个渠道默认都关。** 所有渠道走同一个网关：入站归一 → 绑定检查 → 隐私拦截 → 同一个 agent thread → 渲染 → 出站。
+工作台「聊天」和首页聊天均可作为入口，例如：
 
-| 渠道 | 开关 | 接入方式 |
-|------|------|----------|
-| 飞书 | `FEISHU_ENABLED=1` + `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | 官方 SDK 长连接，**不需要公网地址**。见 [docs/feishu-长连接.md](docs/feishu-长连接.md) |
-| 微信 | `OPENCLAW_WECHAT_ENABLED=1` + `OPENCLAW_WEBHOOK_TOKEN` | OpenClaw Gateway + [桥接插件](integrations/openclaw-personal-agent-bridge/README.md) |
-| QQ 等 | 未实现 | 只留了 `ChannelAdapter` 接口（`app/channels/qq.py`），按 [CONTRIBUTING 第三层](CONTRIBUTING.md#第三层加渠道两到三天) 补 |
+- “读取我的健身档案。”
+- “根据我的目标生成一周训练计划。”
+- “生成今天的食谱。”
+- “生成本周复盘，告诉我下周可以怎么调整。”
 
-渠道里的三条规则：
+训练和饮食打卡需要有对应会话、动作或餐次。缺少上下文时，按页面提示先到「训练」或「饮食」创建记录，再继续操作；不要猜测记录 ID。mock 回答只能用于体验流程，页面显示降级时不代表真实模型成功。
 
-- **绑定走对话。** 未绑定用户发任何消息，都会收到一次性绑定链接（`/bind`）。用常用浏览器打开并点「确认绑定」，渠道账号即绑到该浏览器的网页会话，共用档案和记忆，无需密码。
-- **隐私不进聊天。** 手机号、邮箱、身份证、银行卡一律不在渠道里收集，改发网页安全通道链接（`/sandbox`）。
-- **草稿只发预览。** 渠道里附「在网页查看完整草稿」链接；确认 / 拒绝在飞书是卡片按钮，微信回数字 `1` / `2`。
+### 5. 周复盘与知识引用
 
-细节见 [docs/channels.md](docs/channels.md)。
+「周复盘」展示训练、饮食与身体指标汇总，以及下一周建议。数据不足会明确说明。知识检索结果显示来源名称、片段、版本及更新时间；知识库内容与模型生成建议应分别理解，引用仅供参考。
 
-## 安全与隐私
+管理员可在后台的知识库页面导入 Markdown / JSON 文档、查看索引状态、重建或重试。未配置 Embedding 或调用失败时使用关键词检索，不能把这种结果当作真实向量检索验收通过。
 
-这些不是「建议」，而是有测试守着的不变量，改动前请读 [CONTRIBUTING 第 3 节「不要动的东西」](CONTRIBUTING.md#3-不要动的东西)。
+### 6. 设备数据与提醒
 
-- **身份只来自服务端签发的会话。** 每个 `/api` 调用的 `user_id` 只从签名 Cookie / Token 推导，从不信任请求体。`AUTH_SECRET` 缺失时所有 `/api` 返回 503。
-- **确认门禁。** 草稿、定时任务的创建 / 修改 / 删除都走确认卡；外部工具需要一次性、参数绑定的确认凭证。确认卡不过期，后点覆盖先点。
-- **出站防泄露。** 所有出站文本过滤密钥、系统提示词原文、他人数据和隐私沙盒值；检查失败 fail closed（`E_GUARD_UNAVAILABLE`），节点异常只返回 `E_NODE_FAILED`。
-- **隐私门在图之前。** 密码、手机号、身份证在进入 LangGraph 之前就被拦下，转到加密的安全输入区（Fernet，支持密钥轮换，API 从不返回明文）。
-- **网页内容是不可信数据。** 抓取结果带 `shared.untrusted_data` 规则进提示词，防提示注入有专门测试。
-- **预算与失控检测。** 每个任务按难度分档限制步数 / 时长 / token / 费用，近限额时收尾，超限给「继续」卡；每用户有日 / 月费用上限。
-- **轨迹日志。** 每个图节点一行：输入摘要、工具、参数、结果摘要、耗时、模型档位、token 估算、护栏命中；入库前统一脱敏，用户 / 线程以 HMAC 假名出现。
-- **金标回归。** `tests/golden/` 覆盖安慰、危机、草稿、泄露、轨迹鉴权。安全类必须零失败；质量类与 `baseline.json` 比较。
+「设备连接」支持选择 CSV / JSON 适配器、配置设备标识并导入数据。CSV 行格式示例：
 
-## 配置
+```csv
+data_type,observed_at,value,unit
+weight_kg,2026-01-01T08:00:00+08:00,70,kg
+steps,2026-01-01T20:00:00+08:00,8000,count
+```
 
-完整键名与注释见 [`.env.example`](.env.example)。**不要提交填好的 `.env`。**
+JSON 可以使用记录数组；单条记录例如：
 
-| 想要 | 需要填 |
-|------|--------|
-| 跑起来 | `AUTH_SECRET` |
-| 真模型对话 | `KIMI_API_KEY`，或 `LLM_FAST_*` / `LLM_STRONG_*` 指向任意 OpenAI 兼容接口 |
-| 安全输入区可用 | `SECRETS_FERNET_KEY` |
-| 接飞书 / 微信 | `PUBLIC_BASE_URL`（HTTPS）+ 对应渠道开关，见上表 |
-| 定时任务与提醒 | `PROACTIVE_ENABLED=1`、`PROACTIVE_TZ` |
-| 管理后台与轨迹查询 | `HARNESS_ADMIN_TOKENS`（`name:token[:scope]`，≥16 位） |
-| 向量记忆 | `MEMORY_VECTOR_ENABLED=1`（默认关） |
-| Langfuse 可观测性 | `LANGFUSE_ENABLED=1` + Host / Public Key / Secret Key，见 [docs/langfuse.md](docs/langfuse.md) |
-| Postgres | `DATABASE_URL`、`SYSTEM_DATABASE_URL` |
+```json
+[
+  {"data_type": "weight_kg", "observed_at": "2026-01-01T08:00:00+08:00", "value": 70, "unit": "kg"}
+]
+```
 
-<details>
-<summary>按分组看关键键</summary>
+重复导入相同来源、设备、时间和类型的数据不会重复写入。可在页面查看同步状态、重试失败同步、撤销或删除数据。
 
-| 分组 | 关键键 |
-|------|--------|
-| LLM | `KIMI_API_KEY`；`LLM_FAST_BASE_URL/MODEL/API_KEY`、`LLM_STRONG_*`、`LLM_STRONG_FALLBACK_MODEL`；多模型链 `LLM_FAST_CHAIN` / `LLM_STRONG_CHAIN` 或 `LLM_CONFIG_FILE` |
-| 会话 | `AUTH_SECRET`（必填） |
-| 渠道公共 | `PUBLIC_BASE_URL`、`CHANNEL_ADMIN_TOKEN`、`CHANNEL_BIND_TTL_SECONDS`、`CHANNEL_SANDBOX_TTL_SECONDS` |
-| 飞书 | `FEISHU_ENABLED`、`FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_BIND_OPEN_IDS` |
-| 微信 | `OPENCLAW_WECHAT_ENABLED`、`OPENCLAW_WEBHOOK_TOKEN`、`OPENCLAW_GATEWAY_URL`、`OPENCLAW_GATEWAY_TOKEN` |
-| 安全保存 | `SECRETS_FERNET_KEY`（逗号分隔可轮换） |
-| 预算 | `AGENT_BUDGET_<SIMPLE\|MEDIUM\|HARD>_<STEPS\|SECONDS\|TOKENS\|COST>`、`AGENT_COST_CAP_*`、`AGENT_MAX_REDRAFTS` |
-| 主动调度 | `PROACTIVE_ENABLED`、`PROACTIVE_TZ`、`PROACTIVE_TICK_SECONDS` |
-| Harness | `HARNESS_ADMIN_TOKENS`、`HARNESS_ID_HMAC_KEY`、`PII_BACKEND`（regex / presidio / gliner）、`PRIVACY_SANDBOX_VALUES`、`TRACE_WRITE_MODE` |
-| 可观测性 | `LANGFUSE_ENABLED`、`LANGFUSE_HOST`、`LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LLM_PRICES_JSON` |
-| 记忆 | `MEMORY_VECTOR_ENABLED`、`INTENT_SCORING_MODE`、`SILICONFLOW_API_KEY` |
+「提醒」用于设置频率、时区、静默时段，并处理待办；「通知渠道」用于查看渠道状态。当前能力如下：
 
-</details>
+| Provider / 渠道 | 当前状态与含义 |
+| --- | --- |
+| CSV / JSON | 本地文件导入可用；`connected` 表示适配器就绪，不代表已连接健康设备 |
+| 手动 / mock | `manual/mock`，无需真实设备即可记录和体验流程 |
+| Apple Health / 体脂秤 | `adapter_pending`，设备接入待实现，不能视为已授权或已同步 |
+| 应用内提醒 | 可在应用内生成和查看；不代表已向外部发送消息 |
+| Email / iMessage / 短信 / Push 等外部通知 | `adapter_pending`，未接通真实发送；测试结果为 mock 时不能视为已发送 |
 
-## HTTP API
+## 模型配置
 
-<details>
-<summary>接口摘要（点开）</summary>
+### 配置主模型、视觉模型与 Embedding
 
-| 路径 | 说明 |
-|------|------|
-| `POST /api/session` | 签发 / 刷新网页会话 |
-| `GET /health` · `GET /api/capabilities` · `GET /api/tools` | 网关与通道状态、能力清单、工具列表 |
-| `POST /api/chat` | 对话；写作请求返回 `awaiting_confirm` + `task_card`（`draft_confirm`） |
-| `POST /api/draft` | 直接发起草稿（`request`） |
-| `POST /api/confirm/{thread_id}/token` · `POST /api/confirm` | 一次性确认凭证 + 确认 / 拒绝（可带 `edits` / `reason`） |
-| `POST /api/continue` | 预算用尽后继续任务 |
-| `GET/POST /api/profile` | 通用档案（name / city / tz / occupation / interests / preferences / facts） |
-| `GET /api/memory/{user_id}` · `/card` · facts / events · `/forget` | 记忆查看与编辑 |
-| `GET/POST/DELETE /api/secrets` | 安全输入区（从不返回明文） |
-| `/api/schedules*` | 定时任务 CRUD、确认卡决定、运行历史 |
-| `GET /api/proactive/pending` · `POST .../dismiss` | 应用内提醒收件箱 |
-| `GET /bind` · `POST /api/channels/bind/complete` · `GET /sandbox` · `POST /api/sandbox/submit` | 渠道绑定与隐私安全通道 |
-| `POST /webhooks/feishu` · `POST /webhooks/openclaw/wechat` | 渠道入站 |
-| `POST /api/feedback` | 对话气泡下的 👍 / 👎 |
-| `GET /api/admin/traces` · `/api/admin/audit` · `/api/admin/feedback` · `/api/admin/users*` | 管理接口（管理员令牌，按 scope 授权） |
+DeepSeek 是默认预置之一。管理员可以添加其他 OpenAI-compatible 供应商，三个角色可以使用不同供应商：
 
-每个 `/api/*` 响应带 `X-Trace-Id`。所有路由都在 `app/main.py`，定时任务与管理后台分别在 `app/agent/schedules/api.py` 和 `app/admin/api.py`。
+| 角色 | 用途 |
+| --- | --- |
+| `main` | 对话、健身工具选择、建议与复盘生成 |
+| `vision` | 食物图片识别，需要模型实际支持图像输入 |
+| `embedding` | 知识库文本向量与语义检索，需要供应商支持相应接口 |
 
-</details>
+配置顺序：
 
-## 测试
+1. 在本地 `.env` 增加环境变量，如 `MY_PROVIDER_API_KEY=请替换为供应商签发的真实Key`。右侧替换为真实值，使用普通英文引号或不加引号，不使用中文弯引号。
+2. 重启 FastAPI 服务，让进程读取新配置。
+3. 打开 `/admin#models`，使用管理员令牌登录，新增供应商。
+4. 填写供应商名称、官方提供的 OpenAI-compatible Base URL、准确的模型名称或 Endpoint ID。
+5. 「API Key 环境变量名」填写 **`MY_PROVIDER_API_KEY` 这个变量名**，不能填写实际 Key。使用环境变量方式时，「凭证引用」可留空。
+6. 按需填写视觉模型、Embedding 模型、超时、能力标签与备注，启用配置，并为需要的角色设为默认。
+7. 分别验证连接和实际功能。主模型用真实调用测试/聊天验证；视觉模型用图片识别流程验证；Embedding 用索引、检索或下方 smoke 脚本验证。
 
-测试永远是 mock 模式：`tests/conftest.py` 会删掉环境里所有 `*_API_KEY` 并禁止加载 `.env`，本地有 Key 也不会花额度。
+例如使用火山供应商时，可以把变量名改为 `HOSHANYUN_API_KEY`，后台填写同名变量即可。Base URL、模型 ID 和 Key 必须匹配供应商开通的服务；并非所有聊天或 Coding Plan 接口都提供视觉、Embedding 能力。
+
+不要把配置成功混同为真实调用成功：
+
+- **配置已保存**：字段通过校验并被保存。
+- **供应商可连接**：连接诊断成功，尚不能证明每种模型能力可用。
+- **真实调用成功**：对应角色实际完成请求，并返回经过校验的结果。
+
+无 Key、网络错误、超时、权限不足、限流或异常响应可能触发 mock / 关键词回退。以该次请求的模式、降级提示和诊断结果为准。
+
+也可参考 [模型配置模板](config/fitness_models.example.json)。本地 `config/fitness_models.json` 已被 Git 忽略；模板中的 `api_key_env` 只保存变量名。
+
+## 开发与测试
+
+安装测试依赖后运行：
 
 ```bash
-pip install -r requirements-dev.txt -c requirements.lock
-python -m pytest -q                                              # 单元 + 集成
-AUTH_SECRET=x python tests/golden/run_golden.py --mode mock      # 金标回归（CI 默认）
-python tests/golden/run_golden.py --mode live                    # 真实模型（需 Key）
-python scripts/harness_golden.py                                 # CI 门禁入口
+python -m pip install -r requirements-dev.txt -c requirements.lock
+python -m pytest -q
+python -m compileall -q app scripts tests
+node --check static/js/fitness.js
+node --check static/js/api.js
+node --check static/admin/admin.js
+git diff --check
 ```
 
-接上真实模型后，`python scripts/live_smoke.py` 会把主流程跑一遍并生成 [docs/live-smoke-report.md](docs/live-smoke-report.md)，作为「正常长什么样」的参照。评审 rubric（共情 / 危机处理）：`python -m app.evals.cli`。
+前端为原生静态文件，无 npm 构建步骤。部分浏览器测试需要可用的浏览器环境；环境导致的跳过或 Chrome 启动失败应单独记录，不能当成业务通过。
 
-## 二次开发
+服务启动并完成模型配置后，可运行真实调用检查：
 
-[CONTRIBUTING.md](CONTRIBUTING.md) 是给新人的地图，按改动深度分五层，每层标出入口文件、必须同步的契约测试和不能动的安全不变量：
-
-| 层 | 做什么 | 大约 |
-|----|--------|------|
-| 1 换皮 | 提示词、文案、样式、换模型厂商 | 半天 |
-| 2 加工具 | 一个 `@tool` 装饰器，确认卡 / 凭证 / 超时 / 审计 / `/api/tools` 自动跟上 | 一到两天 |
-| 3 加渠道 | 实现 `ChannelAdapter`，接入统一网关 | 两到三天 |
-| 4 改记忆 | 换检索、加向量、改写入路径 | 三到五天 |
-| 5 改编排 | 加子图、改路由 | 一周以上 |
-
-加一个工具长这样：
-
-```python
-from app.agent.tool_registry import tool
-
-@tool("weather_lookup", risk_level="read",
-      description="查询城市当前天气。",
-      when_to_use="用户问天气或出门穿衣时使用。",
-      when_not_to_use="不用于历史气候数据。",
-      timeout=20)
-def weather_lookup(city: str, user_id: str = "") -> dict:
-    ...
+```bash
+python scripts/fitness_live_smoke.py --base-url http://127.0.0.1:8787 --require-live
+python scripts/fitness_embedding_smoke.py --require-live
 ```
 
-可选的领域指导包（Skills）放在 `app/agent/skills/`，只提供文本指导，不授予工具、不改权限，见 [docs/skills.md](docs/skills.md)。
+主模型脚本覆盖普通聊天、档案读取、训练计划、食谱和周复盘；Embedding 脚本检查实际向量返回。`--require-live` 要求真实调用，mock 不算验收通过。脚本可能产生测试会话/记录及供应商调用费用，应在本地测试环境执行。
 
-## 文档索引
+主要目录：
 
-| 主题 | 文档 |
-|------|------|
-| 整体栈与图 | [agent-stack.md](docs/agent-stack.md) · [技术架构.md](docs/技术架构.md) · [mmd/](docs/mmd/) |
-| 工具 | [tools.md](docs/tools.md)（清单）· [tool-registry.md](docs/tool-registry.md)（机制）· [model-tool-selection.md](docs/model-tool-selection.md) |
-| 模型网关 | [llm-gateway.md](docs/llm-gateway.md) · [llm_models.example.json](docs/llm_models.example.json) |
-| 记忆与上下文 | [context-assembly.md](docs/context-assembly.md) · [vector-memory-write.md](docs/vector-memory-write.md) · [intent-confidence-validation.md](docs/intent-confidence-validation.md) |
-| 渠道 | [channels.md](docs/channels.md) · [feishu-长连接.md](docs/feishu-长连接.md) · [OpenClaw 桥](integrations/openclaw-personal-agent-bridge/README.md) |
-| 定时任务 | [schedules.md](docs/schedules.md) |
-| 部署与运维 | [deploy.md](docs/deploy.md) · [postgres-rls.md](docs/postgres-rls.md) · [langfuse.md](docs/langfuse.md) · [admin.md](docs/admin.md) |
-| 界面 | [DESIGN.md](DESIGN.md)（chat-only 单页，浅色，Geist 自托管） |
+```text
+app/fitness/       健身、饮食、指标、知识库、同步与提醒
+app/admin/         运营后台、模型和知识库管理
+app/agent/         Agent 编排、工具调用与安全控制
+app/gateway/       模型网关
+static/            用户端与后台页面
+config/            可公开的配置模板
+scripts/           本地管理与 smoke 脚本
+tests/             单元、接口、隔离与页面回归测试
+data/              本地运行数据，禁止提交
+```
 
-## 现状与边界
+API 以运行中的 `/docs` 为准。二次开发可参考 [贡献说明](CONTRIBUTING.md)、[工具清单](docs/tools.md)、[工具注册说明](docs/tool-registry.md)、[后台说明](docs/admin.md) 和 [PostgreSQL 行级安全说明](docs/postgres-rls.md)。部分底座文档介绍通用助理能力，健身模块以当前代码和本 README 为准。
 
-- 当前版本 0.8.2，SQLite 单机即可跑，Postgres + RLS 已可用但未在生产长期验证。
-- QQ 渠道只有接口位；向量记忆、主动调度、两个渠道、Langfuse 全部默认关闭，按需打开。
-- Render 免费实例无持久盘，仅适合演示。
-- 已知粗糙处与常见坑见 [CONTRIBUTING 第 5、6 节](CONTRIBUTING.md#5-已知的粗糙处)。
+## 当前边界
 
-## License
+- 本项目仍在持续开发，部分高级配置需通过 API 完成；不等同于完整的商业健身平台或医疗服务。
+- 本地默认使用浏览器会话，不承诺清除 Cookie 后的身份恢复或跨设备账号同步。
+- 无模型 Key 时仍可运行，但 mock 不具备真实模型的理解和识别能力；`main`、`vision`、`embedding` 必须分别验收。
+- Apple Health、体脂秤和外部通知仍是待接入适配器；CSV / JSON 和应用内能力可独立使用。
+- 调用真实模型时，请求中的上下文或待识别图片会发送给所选供应商；使用前应了解该供应商的数据处理政策。
+- `.env`、数据库、日志、用户数据及本地模型配置不能提交到 Git；公开仓库只包含源码、测试、文档和空配置模板。不要在 Issue 或截图中粘贴密钥、管理员令牌及私人健康记录。
 
-[MIT](LICENSE)
+## 许可证与致谢
+
+本项目遵循 [MIT License](LICENSE)，保留原项目版权声明。感谢 [hubooooooo/Personal-Agent](https://github.com/hubooooooo/Personal-Agent) 提供个人助理底座。
