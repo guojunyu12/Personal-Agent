@@ -24,6 +24,11 @@ from app.data_access.public import PublicWriteForbidden
 from app.observability.middleware import TraceMiddleware
 from app.agent.harness.leak import public_profile
 from app.fitness.api import router as fitness_router
+from app.fitness.workout_api import router as workout_router
+from app.fitness.nutrition_api import router as nutrition_router
+from app.fitness.knowledge_api import router as knowledge_router
+from app.fitness.reminder_api import notification_router, router as reminder_router
+from app.fitness.health_data_api import router as health_data_router
 from app.channels import (
     apply_auto_bindings,
     bind_channel,
@@ -73,8 +78,18 @@ app.add_middleware(
     expose_headers=["X-Trace-Id"],
 )
 from app.admin.api import router as admin_router  # noqa: E402
+from app.admin.model_config_api import router as model_config_router  # noqa: E402
+from app.admin.knowledge_api import router as admin_knowledge_router  # noqa: E402
 
 app.include_router(admin_router)
+app.include_router(model_config_router)
+app.include_router(admin_knowledge_router)
+app.include_router(workout_router)
+app.include_router(nutrition_router)
+app.include_router(knowledge_router)
+app.include_router(reminder_router)
+app.include_router(notification_router)
+app.include_router(health_data_router)
 # Every user-scoped /api call is bound to the server session (outermost).
 from app.session_identity import SESSION_COOKIE, SessionIdentityMiddleware, new_anonymous_user_id, session_user  # noqa: E402
 
@@ -435,6 +450,7 @@ def _shutdown() -> None:
 def health() -> dict[str, Any]:
     info = gateway_info()
     routing = info["routing"]
+    from app.gateway.embeddings import embedding_config_status
     from app.channels import feishu_client, feishu_ws, openclaw_wechat
     from app.channels.registry import channels_status
 
@@ -450,6 +466,10 @@ def health() -> dict[str, Any]:
         "ok": True,
         "service": "personal-agent",
         "llm": "live" if has_llm() else "mock",
+        "embedding": embedding_config_status(),
+        # ``llm`` remains backwards-compatible configuration state. Verified
+        # provider reachability and real-call success are reported separately.
+        "llm_status": info.get("reliability", {}),
         "fast": routing["fast"],
         "strong": routing["strong"],
         "routing": routing,
@@ -523,6 +543,7 @@ def _draft_response(out: dict[str, Any], user_id: str, extra_messages: Optional[
             "profile": public_profile(state.get("profile"), user_id=user_id),
             "loop": out.get("loop"),
             "continue_card": state.get("pending_continue"),
+            "llm_status": _chat_llm_status(),
         },
         out["awaiting_confirm"],
     )
@@ -532,6 +553,27 @@ def _draft_response(out: dict[str, Any], user_id: str, extra_messages: Optional[
         awaiting_confirm=out["awaiting_confirm"],
         data=data,
     )
+
+
+def _chat_llm_status() -> dict[str, Any]:
+    """Expose only allow-listed model availability state to the chat UI."""
+    from app.gateway.llm_gateway import runtime_reliability
+
+    state = runtime_reliability()
+    mode = str(state.get("mode") or "mock")
+    messages = {
+        "mock": "未配置真实模型，当前使用 mock 模式；基础功能仍可用。",
+        "mock_fallback": "真实模型暂不可用，当前已降级到 mock；本次回复不代表真实模型调用成功。",
+        "live_unverified": "真实模型尚未完成调用验证。",
+        "live_verified": "",
+    }
+    return {
+        "mode": mode,
+        "configuration_saved": bool(state.get("configuration_saved")),
+        "provider_reachable": state.get("provider_reachable"),
+        "real_call_success": state.get("real_call_success"),
+        "message": messages.get(mode, "模型状态暂未确认。"),
+    }
 
 
 @app.post("/api/draft")
@@ -721,10 +763,17 @@ def _chat_intent_response(out: dict[str, Any], intent: str, user_id: str = "") -
         "profile": public_profile(state.get("profile"), user_id=user_id),
         "next_suggestion": state.get("next_suggestion"),
         "loop": out.get("loop"),
+        "llm_status": _chat_llm_status(),
     }
     data["continue_card"] = state.get("pending_continue")
     if intent == "chat" and state.get("ask"):
         data["ask"] = state.get("ask")
+    # Fitness safety and knowledge citations are additive metadata. Keep them
+    # separate from the assistant message so the client can label source facts
+    # without treating them as model-generated advice.
+    for key in ("fitness_safety", "knowledge_facts", "citations"):
+        if state.get(key):
+            data[key] = state.get(key)
     if state.get("error"):
         data["error"] = state.get("error")
     return ApiResponse(thread_id=out["thread_id"], status="chat", data=data)
@@ -946,6 +995,15 @@ def _chat(body: ChatRequest) -> ApiResponse:
 
     selected = intent_state["intent_result"]["rule_id"].removeprefix("model_tool:")
     previous = (get_thread_snapshot(tid).get("values") or {}) if body.thread_id else {}
+    if selected.startswith("fitness."):
+        from app.agent.fitness_chat import respond as respond_fitness
+
+        data = respond_fitness(body.user_id, selected, msg, thread_id=tid)
+        return ApiResponse(
+            thread_id=tid,
+            status="chat",
+            data={"intent": selected, **data},
+        )
     pending_schedule = previous.get("pending_schedule")
     continuing_schedule = pending_schedule and intent_state["intent_result"]["rule_id"] in (
         "model_tool:none", "chat_fallback",
@@ -1782,6 +1840,12 @@ def index():
     return _versioned_page("index.html")
 
 
+@app.get("/fitness", include_in_schema=False)
+def fitness_page():
+    """Mobile-first user dashboard for the fitness Personal-Agent."""
+    return _versioned_page("fitness.html")
+
+
 def main() -> None:
     import uvicorn
 
@@ -1803,7 +1867,7 @@ def admin_spa(path: str = ""):
                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}
     if path in {"admin.js", "admin.css"}:
         return FileResponse(STATIC / "admin" / path, headers=headers)
-    if path and path not in {"users", "routes", "prompts", "audit", "login"}:
+    if path and path not in {"users", "models", "routes", "prompts", "audit", "login"}:
         raise HTTPException(404)
     return FileResponse(STATIC / "admin" / "index.html", headers=headers)
 

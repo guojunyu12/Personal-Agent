@@ -6,6 +6,7 @@ No passwords, role memberships, or login credentials are provisioned here.
 """
 import argparse
 import importlib
+import json
 import os
 
 from sqlalchemy import MetaData, Table, inspect, text
@@ -19,9 +20,10 @@ POLICY = "personal_agent_owner"
 SYSTEM_POLICY = "personal_agent_system_access"
 # No mapped quarantine store exists yet; protect one if imported by an owner.
 PRIVATE_TABLES = _PRIVATE_TABLES | {"quarantine_markers"}
+SHARED_TABLES = {"exercise_library", "ingredients"}
 # Admin operations (including business-request flag checks) use system_scope.
 # These tables are neither user-owned writable stores nor public references.
-ADMIN_TABLES = {"admin_user_flags", "admin_change_log", "admin_tokens", "admin_audit"}
+ADMIN_TABLES = {"admin_user_flags", "admin_change_log", "admin_tokens", "admin_audit", "model_provider_configs"}
 
 
 def private_metadata():
@@ -33,6 +35,8 @@ def private_metadata():
         "app.agent.schedules.models",
         "app.data_access.memory_facts", "app.data_access.memory_migration", "app.turn_results",
         "app.fitness.models",
+        "app.fitness.nutrition_models",
+        "app.fitness.knowledge_models",
         "app.admin.models", "app.agent.harness.admin",
     ):
         importlib.import_module(module)
@@ -59,7 +63,7 @@ def _roles(connection):
 def _tables(connection):
     metadata = private_metadata()
     existing = set(inspect(connection).get_table_names(schema="public"))
-    names = (PRIVATE_TABLES | public.PUBLIC_TABLES | ADMIN_TABLES) & existing
+    names = (PRIVATE_TABLES | public.PUBLIC_TABLES | SHARED_TABLES | ADMIN_TABLES) & existing
     reflected = MetaData()
     return [metadata.tables.get(name) if name in metadata.tables else
             Table(name, reflected, schema="public", autoload_with=connection)
@@ -73,6 +77,8 @@ def _qualified(connection, name):
 def _owner_predicate(connection, table):
     uid = "NULLIF(current_setting('app.user_id', true), '')"
     quote = connection.dialect.identifier_preparer.quote_identifier
+    if table.name in {"fitness_knowledge_documents", "fitness_knowledge_chunks"}:
+        return f"({quote('user_id')} IS NULL OR {quote('user_id')} = {uid})"
     if "user_id" in table.c:
         return f"{quote('user_id')} = {uid}"
     parents = {
@@ -84,6 +90,45 @@ def _owner_predicate(connection, table):
     match = " AND ".join(f"parent.{quote(key)} = {quote(table.name)}.{quote(key)}" for key in keys)
     return (f"EXISTS (SELECT 1 FROM {_qualified(connection, parent)} AS parent "
             f"WHERE {match} AND parent.{quote(owner)} = {uid})")
+
+
+def _seed_shared_exercises(connection):
+    """Seed the read-only exercise reference table while running as owner."""
+    from app.fitness.workout_service import _SEED_EXERCISES
+
+    statement = text("""
+        INSERT INTO exercise_library
+            (slug, name, category, target_muscles_json, equipment_json,
+             difficulty, cautions_json, steps_json, source)
+        SELECT :slug, :name, :category, :target_muscles_json, :equipment_json,
+               :difficulty, :cautions_json, :steps_json, 'system'
+        WHERE NOT EXISTS (SELECT 1 FROM exercise_library WHERE slug = :slug)
+    """)
+    for item in _SEED_EXERCISES:
+        connection.execute(statement, {
+            "slug": item["slug"],
+            "name": item["name"],
+            "category": item["category"],
+            "target_muscles_json": json.dumps(item["target_muscles"], ensure_ascii=False),
+            "equipment_json": json.dumps(item["equipment"], ensure_ascii=False),
+            "difficulty": item["difficulty"],
+            "cautions_json": json.dumps(item["cautions"], ensure_ascii=False),
+            "steps_json": json.dumps(item["steps"], ensure_ascii=False),
+        })
+
+def _seed_shared_ingredients(connection):
+    from app.fitness.nutrition_service import _SEED_INGREDIENTS
+    statement = text("""
+        INSERT INTO ingredients
+            (slug, name_zh, category, calories_per_100g, protein_per_100g,
+             carbs_per_100g, fat_per_100g, fiber_per_100g, unit, allergens_json,
+             substitutes_json, source)
+        SELECT :slug, :name_zh, :category, :calories, :protein, :carbs, :fat,
+               :fiber, 'g', :allergens, :substitutes, 'system'
+        WHERE NOT EXISTS (SELECT 1 FROM ingredients WHERE slug = :slug)
+    """)
+    for item in _SEED_INGREDIENTS:
+        connection.execute(statement, {"slug": item["slug"], "name_zh": item["name_zh"], "category": item["category"], "calories": item["calories"], "protein": item["protein"], "carbs": item["carbs"], "fat": item["fat"], "fiber": item["fiber"], "allergens": json.dumps(item["allergens"], ensure_ascii=False), "substitutes": json.dumps(item["substitutes"], ensure_ascii=False)})
 
 
 def upgrade(connection):
@@ -98,7 +143,9 @@ def upgrade(connection):
         raise ValueError("Admin tables must remain system-only")
     metadata = private_metadata()
     metadata.create_all(connection, tables=[table for table in metadata.sorted_tables
-                                           if table.name in PRIVATE_TABLES | ADMIN_TABLES])
+                                           if table.name in PRIVATE_TABLES | SHARED_TABLES | ADMIN_TABLES])
+    _seed_shared_exercises(connection)
+    _seed_shared_ingredients(connection)
     if public.PUBLIC_TABLES - set(inspect(connection).get_table_names(schema="public")):
         raise ValueError("Registered public tables must exist before the RLS migration")
     connection.exec_driver_sql('REVOKE CREATE ON SCHEMA public FROM PUBLIC')
@@ -132,7 +179,7 @@ def upgrade(connection):
                 f'CREATE POLICY {SYSTEM_POLICY} ON {name} TO {SYSTEM_ROLE} '
                 'USING (true) WITH CHECK (true)')
             connection.exec_driver_sql(f'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {name} TO {APP_ROLE}')
-        elif table.name in public.PUBLIC_TABLES:
+        elif table.name in public.PUBLIC_TABLES or table.name in SHARED_TABLES:
             connection.exec_driver_sql(f'GRANT SELECT ON TABLE {name} TO {APP_ROLE}')
         for column in table.primary_key:
             sequence = connection.scalar(text("SELECT pg_get_serial_sequence(:table, :column)"),

@@ -12,7 +12,9 @@ from app import db
 from app.data_access import NotFound
 from app.data_access.session import SessionLocal
 
-from .models import FitnessGoal, FitnessProfile, HealthConstraint, now
+from .models import BodyMetricRecord, FitnessGoal, FitnessProfile, HealthConstraint, now
+from .workout_models import WorkoutDay, WorkoutPlan, WorkoutPlanDraft, WorkoutPrescription, WorkoutSession, WorkoutSetLog
+from .nutrition_models import NutritionTarget, MealPlan, MealPlanMeal, MealItem, MealLog, FoodRecognitionDraft, FoodImageReference
 from .schemas import (
     FitnessGoalCreate,
     FitnessGoalPatch,
@@ -20,6 +22,7 @@ from .schemas import (
     HealthConstraintCreate,
     HealthConstraintInput,
     HealthConstraintPatch,
+    BodyMetricCreate,
 )
 
 LIST_COLUMNS = {
@@ -107,6 +110,32 @@ def _constraint_dict(row: HealthConstraint) -> dict[str, Any]:
         "value": row.value,
         "severity": row.severity,
         "active": bool(row.active),
+        "source": row.source,
+        "created_at": _iso(row.created_at),
+        "updated_at": _iso(row.updated_at),
+    }
+
+
+def _body_metric_dict(row: BodyMetricRecord) -> dict[str, Any]:
+    try:
+        circumferences = json.loads(row.circumferences_json or "{}")
+    except (TypeError, json.JSONDecodeError):
+        circumferences = {}
+    if not isinstance(circumferences, dict):
+        circumferences = {}
+    return {
+        "id": row.id,
+        "measurement_date": row.measurement_date.isoformat(),
+        "weight_kg": row.weight_kg,
+        "body_fat_pct": row.body_fat_pct,
+        "waist_cm": row.waist_cm,
+        "hip_cm": row.hip_cm,
+        "chest_cm": row.chest_cm,
+        "arm_cm": row.arm_cm,
+        "thigh_cm": row.thigh_cm,
+        "calf_cm": row.calf_cm,
+        "circumferences": circumferences,
+        "notes": row.notes,
         "source": row.source,
         "created_at": _iso(row.created_at),
         "updated_at": _iso(row.updated_at),
@@ -214,7 +243,29 @@ def forget_profile(uid: str) -> dict[str, Any]:
     uid = _uid(uid)
     db.init_db()
     with SessionLocal() as session, session.begin():
+        session_ids = session.scalars(select(WorkoutSession.id).where(WorkoutSession.user_id == uid)).all()
+        if session_ids:
+            session.execute(delete(WorkoutSetLog).where(WorkoutSetLog.session_id.in_(session_ids), WorkoutSetLog.user_id == uid))
+        plan_ids = session.scalars(select(WorkoutPlan.id).where(WorkoutPlan.user_id == uid)).all()
+        if plan_ids:
+            session.execute(delete(WorkoutPrescription).where(WorkoutPrescription.plan_id.in_(plan_ids), WorkoutPrescription.user_id == uid))
+            session.execute(delete(WorkoutDay).where(WorkoutDay.plan_id.in_(plan_ids), WorkoutDay.user_id == uid))
+        session.execute(delete(WorkoutSession).where(WorkoutSession.user_id == uid))
+        session.execute(delete(WorkoutPlan).where(WorkoutPlan.user_id == uid))
+        session.execute(delete(WorkoutPlanDraft).where(WorkoutPlanDraft.user_id == uid))
+        meal_plan_ids = session.scalars(select(MealPlan.id).where(MealPlan.user_id == uid)).all()
+        meal_ids = session.scalars(select(MealPlanMeal.id).where(MealPlanMeal.meal_plan_id.in_(meal_plan_ids), MealPlanMeal.user_id == uid)).all() if meal_plan_ids else []
+        if meal_ids:
+            session.execute(delete(MealItem).where(MealItem.meal_id.in_(meal_ids), MealItem.user_id == uid))
+        if meal_plan_ids:
+            session.execute(delete(MealPlanMeal).where(MealPlanMeal.meal_plan_id.in_(meal_plan_ids), MealPlanMeal.user_id == uid))
+        session.execute(delete(FoodRecognitionDraft).where(FoodRecognitionDraft.user_id == uid))
+        session.execute(delete(FoodImageReference).where(FoodImageReference.user_id == uid))
+        session.execute(delete(MealLog).where(MealLog.user_id == uid))
+        session.execute(delete(MealPlan).where(MealPlan.user_id == uid))
+        session.execute(delete(NutritionTarget).where(NutritionTarget.user_id == uid))
         session.execute(delete(HealthConstraint).where(HealthConstraint.user_id == uid))
+        session.execute(delete(BodyMetricRecord).where(BodyMetricRecord.user_id == uid))
         session.execute(delete(FitnessGoal).where(FitnessGoal.user_id == uid))
         session.execute(delete(FitnessProfile).where(FitnessProfile.user_id == uid))
     _audit(uid, "fitness.profile.forget")
@@ -318,3 +369,67 @@ def delete_constraint(uid: str, constraint_id: int) -> None:
             raise NotFound()
         session.delete(row)
     _audit(uid, "fitness.constraint.delete", entity_id=constraint_id)
+
+
+def create_body_metric(uid: str, payload: BodyMetricCreate) -> tuple[dict[str, Any], bool]:
+    """Append one measurement row, returning ``(record, created)``.
+
+    Idempotency is scoped to the authenticated user. Replaying the same key
+    returns the original row without changing the historical record.
+    """
+    uid = _uid(uid)
+    db.init_db()
+    values = payload.model_dump(exclude={"user_id", "circumferences"})
+    values["circumferences_json"] = json.dumps(payload.circumferences, ensure_ascii=False, sort_keys=True)
+    with SessionLocal() as session, session.begin():
+        existing = session.scalar(
+            select(BodyMetricRecord).where(
+                BodyMetricRecord.user_id == uid,
+                BodyMetricRecord.idempotency_key == payload.idempotency_key,
+            )
+        )
+        if existing is not None:
+            return _body_metric_dict(existing), False
+        row = BodyMetricRecord(user_id=uid, **values)
+        session.add(row)
+        session.flush()
+        result = _body_metric_dict(row)
+    _audit(uid, "fitness.body_metric.create", entity_id=result["id"], fields=list(values))
+    return result, True
+
+
+def list_body_metrics(
+    uid: str,
+    *,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> list[dict[str, Any]]:
+    uid = _uid(uid)
+    if start_date and end_date and end_date < start_date:
+        raise ValueError("end_date 不能早于 start_date")
+    db.init_db()
+    with SessionLocal() as session:
+        statement = select(BodyMetricRecord).where(BodyMetricRecord.user_id == uid)
+        if start_date is not None:
+            statement = statement.where(BodyMetricRecord.measurement_date >= start_date)
+        if end_date is not None:
+            statement = statement.where(BodyMetricRecord.measurement_date <= end_date)
+        rows = session.scalars(
+            statement.order_by(BodyMetricRecord.measurement_date.asc(), BodyMetricRecord.id.asc())
+        ).all()
+        return [_body_metric_dict(row) for row in rows]
+
+
+def get_body_metric(uid: str, metric_id: int) -> dict[str, Any]:
+    uid = _uid(uid)
+    db.init_db()
+    with SessionLocal() as session:
+        row = session.scalar(
+            select(BodyMetricRecord).where(
+                BodyMetricRecord.id == metric_id,
+                BodyMetricRecord.user_id == uid,
+            )
+        )
+        if row is None:
+            raise NotFound()
+        return _body_metric_dict(row)

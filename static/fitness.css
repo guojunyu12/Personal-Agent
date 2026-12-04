@@ -1,0 +1,104 @@
+:root { --fit-ink:#18221e; --fit-muted:#66726c; --fit-line:#dce4df; --fit-panel:#fff; --fit-accent:#126b54; --fit-accent-soft:#e7f3ed; --fit-warn:#a26722; }
+* { box-sizing:border-box; }
+body.fitness-app { margin:0; min-height:100vh; background:#f6f7f5; color:var(--fit-ink); font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
+.fitness-header { position:sticky; top:0; z-index:3; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px max(16px,env(safe-area-inset-left)) 12px; background:rgba(246,247,245,.95); border-bottom:1px solid var(--fit-line); backdrop-filter:blur(16px); }
+.fitness-brand { display:flex; align-items:center; gap:9px; min-width:0; }
+.fitness-brand strong,.fitness-brand span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fitness-brand strong { font-size:16px; letter-spacing:.01em; }
+.fitness-brand span { color:var(--fit-muted); font-size:12px; }
+.fitness-back { color:var(--fit-ink); text-decoration:none; font-size:28px; line-height:1; padding:0 4px; }
+.fitness-header-actions { display:flex; align-items:center; gap:8px; flex:none; }
+.fitness-chat-link { color:var(--fit-accent); text-decoration:none; font-size:13px; font-weight:650; }
+.icon-button { border:1px solid var(--fit-line); background:#fff; color:var(--fit-accent); border-radius:999px; width:34px; height:34px; font-size:20px; cursor:pointer; }
+.fitness-tabs { position:sticky; top:67px; z-index:2; display:flex; gap:6px; overflow:auto; padding:10px 16px; background:#f6f7f5; border-bottom:1px solid var(--fit-line); scrollbar-width:none; }
+.fitness-tabs::-webkit-scrollbar { display:none; }
+.fitness-tabs button { flex:none; border:0; border-radius:999px; background:transparent; color:var(--fit-muted); padding:8px 14px; font-weight:650; cursor:pointer; }
+.fitness-tabs button.is-active { color:var(--fit-accent); background:var(--fit-accent-soft); }
+.fitness-main { max-width:980px; margin:0 auto; padding:18px 16px 56px; }
+.fitness-status { min-height:22px; color:var(--fit-muted); font-size:13px; }
+.fitness-status.error { color:#a73c33; }
+.fitness-status.success { color:var(--fit-accent); }
+.fitness-title-row { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin:8px 0 14px; }
+h1,h2,h3,p { margin-top:0; } h1 { font-size:26px; line-height:1.2; margin-bottom:4px; } h2 { font-size:18px; margin-bottom:4px; } h3 { font-size:15px; margin-bottom:8px; }
+.fitness-subtitle { margin:0; color:var(--fit-muted); font-size:13px; }
+.fitness-grid { display:grid; gap:12px; }
+.fitness-card { background:var(--fit-panel); border:1px solid var(--fit-line); border-radius:16px; padding:16px; box-shadow:0 5px 20px rgba(30,54,44,.04); }
+.fitness-card + .fitness-card { margin-top:12px; }
+.fitness-card-header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.fitness-card-header h2 { margin:0; }
+.fitness-form { display:grid; gap:11px; }
+.fitness-field { display:grid; gap:5px; color:var(--fit-muted); font-size:13px; }
+.fitness-field input,.fitness-field select,.fitness-field textarea { width:100%; border:1px solid var(--fit-line); border-radius:10px; background:#fff; color:var(--fit-ink); padding:10px 11px; font:inherit; font-size:15px; }
+.fitness-field textarea { min-height:74px; resize:vertical; }
+.fitness-field input:focus,.fitness-field select:focus,.fitness-field textarea:focus { outline:2px solid rgba(18,107,84,.2); border-color:var(--fit-accent); }
+.fitness-btn:focus-visible,.fitness-tabs button:focus-visible,.ingredient-choice:focus-visible { outline:3px solid rgba(18,107,84,.28); outline-offset:2px; }
+.fitness-form-grid { display:grid; gap:11px; }
+.fitness-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.fitness-btn { border:1px solid var(--fit-line); background:#fff; color:var(--fit-ink); border-radius:10px; padding:9px 13px; font:inherit; font-weight:650; cursor:pointer; }
+.fitness-btn.primary { background:var(--fit-accent); border-color:var(--fit-accent); color:#fff; }
+.fitness-btn.ghost { color:var(--fit-accent); }
+.fitness-btn:disabled { opacity:.55; cursor:wait; }
+.fitness-list { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.fitness-list li { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid #edf1ee; }
+.fitness-list li:first-child { border-top:0; padding-top:0; }
+.fitness-meta { color:var(--fit-muted); font-size:12px; }
+.fitness-chip { display:inline-flex; align-items:center; border-radius:999px; background:var(--fit-accent-soft); color:var(--fit-accent); padding:3px 8px; font-size:12px; }
+.fitness-empty { text-align:center; padding:24px 12px; color:var(--fit-muted); border:1px dashed var(--fit-line); border-radius:12px; }
+.fitness-empty strong { display:block; color:var(--fit-ink); margin-bottom:5px; }
+.fitness-table-wrap { overflow:auto; }
+.fitness-table { width:100%; border-collapse:collapse; font-size:13px; min-width:500px; }
+.fitness-table th,.fitness-table td { text-align:left; padding:9px 8px; border-bottom:1px solid #edf1ee; white-space:nowrap; }
+.fitness-table th { color:var(--fit-muted); font-weight:600; }
+.fitness-bars { display:grid; grid-template-columns:repeat(auto-fit,minmax(44px,1fr)); align-items:end; gap:8px; height:150px; padding-top:20px; }
+.fitness-bar-col { display:grid; grid-template-rows:1fr auto; gap:6px; height:100%; align-items:end; text-align:center; color:var(--fit-muted); font-size:10px; }
+.fitness-bar { width:100%; min-height:4px; border-radius:5px 5px 2px 2px; background:#8ac7b1; }
+.fitness-stat-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.fitness-stat { background:#f3f7f4; border-radius:12px; padding:11px; } .fitness-stat b { display:block; font-size:21px; } .fitness-stat span { color:var(--fit-muted); font-size:12px; }
+.fitness-progress { height:8px; background:#edf1ee; border-radius:99px; overflow:hidden; } .fitness-progress > i { display:block; height:100%; background:var(--fit-accent); border-radius:inherit; }
+.fitness-toast { position:fixed; left:50%; bottom:18px; transform:translate(-50%,120px); opacity:0; z-index:5; background:#18221e; color:#fff; border-radius:10px; padding:10px 14px; transition:.2s ease; max-width:calc(100vw - 32px); text-align:center; pointer-events:none; }
+.fitness-toast.show { transform:translate(-50%,0); opacity:1; }
+.fitness-toast.error { background:#a73c33; }
+.fitness-note { color:var(--fit-muted); font-size:12px; }
+.reminder-filter { min-width:132px; margin:0; }
+.reminder-switch { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.reminder-switch input { width:20px; height:20px; accent-color:var(--fit-accent); }
+.reminder-list .reminder-item { align-items:center; }
+.reminder-item .fitness-actions { justify-content:flex-end; flex:none; }
+.reminder-error { color:#a73c33; }
+.replacement-panel { margin-top:12px; padding:12px; border:1px solid var(--fit-line); border-radius:12px; background:#f7faf8; }
+.replacement-box h4 { margin:0 0 10px; font-size:15px; }
+.ingredient-choices { display:grid; gap:7px; max-height:240px; overflow:auto; margin:10px 0; }
+.ingredient-choice { display:grid; gap:2px; text-align:left; width:100%; border:1px solid var(--fit-line); border-radius:10px; padding:9px 10px; background:#fff; color:var(--fit-ink); cursor:pointer; }
+.ingredient-choice small { color:var(--fit-muted); }
+.ingredient-choice.is-selected { border-color:var(--fit-accent); background:var(--fit-accent-soft); }
+.meal-card .fitness-field input { min-width:0; }
+.food-image-picker input { padding:8px; }
+.food-draft { display:grid; gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid var(--fit-line); }
+.food-draft-row { display:grid; gap:9px; padding:11px; border:1px solid var(--fit-line); border-radius:12px; background:#fbfdfb; }
+.food-draft-row-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.food-draft-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.food-confirm-hint { margin:0; padding:9px 10px; border-radius:9px; background:#fff6e8; color:var(--fit-warn); font-size:13px; }
+.food-draft-search { display:grid; gap:7px; max-height:190px; overflow:auto; }
+.knowledge-citations { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.knowledge-citation { display:grid; gap:4px; padding:10px 0; border-top:1px solid #edf1ee; }
+.knowledge-citation:first-child { border-top:0; padding-top:0; }
+.knowledge-citation > div { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.knowledge-citation small { color:var(--fit-muted); font-size:12px; }
+.chat-reply { white-space:pre-wrap; line-height:1.7; }
+.connector-list { display:grid; gap:10px; }
+.connector-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid #edf1ee; }
+.connector-row:first-child { border-top:0; padding-top:0; }
+.connector-row-main { min-width:0; flex:1; }
+.connector-row .fitness-card-header { margin-bottom:5px; }
+.connector-row .fitness-card-header h3 { overflow-wrap:anywhere; }
+.connector-status { display:inline-flex; align-items:center; border-radius:999px; padding:3px 8px; font-size:12px; font-weight:650; white-space:nowrap; }
+.status-connected { background:#e5f5ed; color:#126b54; }
+.status-manual,.status-mock { background:#eef2f0; color:#52645c; }
+.status-manual_mock { background:#eef2f0; color:#52645c; }
+.status-adapter_pending { background:#fff4df; color:#94601e; }
+.status-failed { background:#fdebea; color:#a73c33; }
+.status-paused,.status-revoked { background:#f0edf5; color:#67537d; }
+.connector-error { margin:5px 0 0; color:#a73c33; font-size:12px; overflow-wrap:anywhere; }
+@media (max-width:520px) { .connector-row { display:grid; gap:9px; } .connector-row .fitness-actions { justify-content:flex-start; } }
+@media (max-width:380px) { .fitness-main { padding-left:12px; padding-right:12px; } .fitness-card { padding:13px; border-radius:13px; } .fitness-tabs { padding-left:12px; padding-right:12px; } .fitness-tabs button { padding-left:11px; padding-right:11px; } h1 { font-size:23px; } .fitness-btn { padding:9px 10px; } }
+@media (min-width:700px) { .fitness-main { padding:24px 24px 70px; } .fitness-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .fitness-grid.two { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; } .fitness-stat-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } .fitness-header { padding-left:24px; padding-right:24px; } }

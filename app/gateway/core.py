@@ -106,6 +106,7 @@ def _run_chain(
     max_tokens: Optional[int],
     logprobs: bool = False,
     response_model: Optional[type[BaseModel]] = None,
+    image_url: Optional[str] = None,
 ) -> None:
     max_retries = _int_env("LLM_MAX_RETRIES", 2)
     max_retries_429 = max(max_retries, _int_env("LLM_MAX_RETRIES_RATE_LIMITED", 4))
@@ -153,6 +154,7 @@ def _run_chain(
                         timeout=to,
                         temperature=temperature,
                         max_tokens=max_tokens,
+                        image_url=image_url,
                         **({"logprobs": True} if logprobs else {}),
                     )
             except limiter.Busy as e:
@@ -233,6 +235,7 @@ def complete(
     max_tokens: Optional[int] = None,
     logprobs: bool = False,
     response_model: Optional[type[BaseModel]] = None,
+    image_url: Optional[str] = None,
 ) -> Result:
     cfg = get_config()
     chain = cfg.task_chain(task, tier)
@@ -244,7 +247,7 @@ def complete(
     kwargs = dict(
         task=task, kind=kind, system=system, user=user,
         timeout=timeout, temperature=temperature, max_tokens=max_tokens, logprobs=logprobs,
-        response_model=response_model,
+        response_model=response_model, image_url=image_url,
     )
     _run_chain(res, cfg, chain, tier=tier, **kwargs)
     if (

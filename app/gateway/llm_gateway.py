@@ -14,6 +14,7 @@ is recorded in ``app.gateway.usage``.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from typing import Any, Callable, Optional
@@ -44,6 +45,48 @@ from app.llm import (
 # Only set programmatically by test harnesses; there is no env switch.
 LLMOverride = Callable[[str, str, str, ModelTier, Any], Any]
 _override: Optional[LLMOverride] = None
+_LAST_RUNTIME_CALL: dict[str, Any] = {}
+
+
+def _safe_runtime_error(value: Any) -> str:
+    """Return a short error category only; never retain keys, bodies or prompts."""
+    # Bound processing without retaining a full provider body.
+    text = str(value or "")[:4096]
+    # Provider SDKs occasionally include a configured token in an exception
+    # string. Mask known secret environment values before any status is kept.
+    for name, secret in os.environ.items():
+        if not secret or len(secret) < 6:
+            continue
+        if "KEY" not in name.upper() and "TOKEN" not in name.upper() and "SECRET" not in name.upper():
+            continue
+        text = text.replace(secret, "[凭证已隐藏]")
+    text = re.sub(r"(?i)bearer\s+[A-Za-z0-9._-]+", "Bearer [已隐藏]", text)
+    text = re.sub(r"(?i)(sk|ark)-[A-Za-z0-9._-]+", "[凭证已隐藏]", text)
+    text = re.sub(r"https?://\S+", "[上游地址]", text)
+    return text[:160]
+
+
+def runtime_reliability() -> dict[str, Any]:
+    """Public, non-secret distinction between configured/live/verified states."""
+    configured = bool(has_llm())
+    current = dict(_LAST_RUNTIME_CALL)
+    if not configured:
+        mode = "mock"
+    elif current.get("real_call_success") is True:
+        mode = "live_verified"
+    elif current.get("real_call_success") is False:
+        mode = "mock_fallback"
+    else:
+        mode = "live_unverified"
+    return {
+        "configuration_saved": configured,
+        "provider_reachable": current.get("provider_reachable"),
+        "real_call_success": current.get("real_call_success"),
+        "mode": mode,
+        "last_error": current.get("last_error"),
+        "last_task": current.get("task", ""),
+        "checked_at": current.get("checked_at"),
+    }
 
 
 def set_llm_override(fn: Optional[LLMOverride]) -> None:
@@ -291,6 +334,14 @@ def _record_result_meta(res: core.Result, tier: ModelTier) -> None:
         fallback_reason=reason,
         error=error,
     )
+    global _LAST_RUNTIME_CALL
+    _LAST_RUNTIME_CALL = {
+        "provider_reachable": any(bool(a.get("ok")) for a in attempts),
+        "real_call_success": bool(res.ok),
+        "task": str(res.attempts[-1].get("task") if res.attempts else ""),
+        "last_error": _safe_runtime_error(error or reason),
+        "checked_at": time.time(),
+    }
 
 
 # Shown when keys are configured but every model in the chain failed. The
@@ -301,7 +352,7 @@ class OutputSchemaError(ValueError):
     """The model failed its output contract after one repair retry."""
 
 
-def _complete_json(system, user, *, tier, task, timeout, max_tokens, fallback, response_model=None):
+def _complete_json(system, user, *, tier, task, timeout, max_tokens, fallback, response_model=None, image_url=None):
     res = core.complete(
         system + "\n只输出合法 JSON，不要 markdown 围栏。回答尽量短。",
         user,
@@ -311,7 +362,11 @@ def _complete_json(system, user, *, tier, task, timeout, max_tokens, fallback, r
         timeout=timeout,
         temperature=0.3,
         max_tokens=max_tokens,
-        **({"response_model": response_model} if task == "profile_parse" else {}),
+        # Profile parsing and vision drafts are validated in the chain as well
+        # as at the gateway boundary, so malformed provider JSON can trigger a
+        # repair attempt without reaching the caller.
+        **({"response_model": response_model} if task in ("profile_parse", "vision") else {}),
+        image_url=image_url,
     )
     _record_result_meta(res, tier)
     _meta()["schema_validation_errors"] = _meta().get("schema_validation_errors", 0) + sum(
@@ -336,12 +391,12 @@ def _complete_json(system, user, *, tier, task, timeout, max_tokens, fallback, r
     if not res.ok and not res.saw_empty:
         if fallback is not None:
             out = dict(fallback)
-            out["_model_error"] = res.last_error[:200]
+            out["_model_error"] = _safe_runtime_error(res.last_error)
             out["_tier"] = tier.value
             out["_provider"] = meta_vendor
             out["_mode"] = "mock_fallback"
             return out
-        return {"text": UPSTREAM_ERROR_TEXT, "error": res.last_error, "_tier": tier.value, "_provider": meta_vendor}
+        return {"text": UPSTREAM_ERROR_TEXT, "error": _safe_runtime_error(res.last_error), "_tier": tier.value, "_provider": meta_vendor}
 
     content = re.sub(r"^```(?:json)?\s*", "", res.content.strip(), flags=re.IGNORECASE)
     content = re.sub(r"\s*```$", "", content)
@@ -376,13 +431,73 @@ def chat_json(
     task: Optional[str] = None,
     max_tokens: Optional[int] = None,
     response_model: Optional[type[BaseModel]] = None,
+    image_url: Optional[str] = None,
 ) -> dict[str, Any]:
     """Gateway JSON completion. Optional ``task`` overrides tier via route()."""
     if task:
         tier = route(task)
     system, user = _mask_sandbox(system, user)
     with observe(f"llm.{task or 'json'}", kind="generation") as gen:
-        return _run_json(gen, system, user, tier=tier, fallback=fallback, timeout=timeout, task=task, max_tokens=max_tokens, response_model=response_model)
+        return _run_json(gen, system, user, tier=tier, fallback=fallback, timeout=timeout, task=task, max_tokens=max_tokens, response_model=response_model, image_url=image_url)
+
+
+def vision_json(
+    system: str,
+    user: str,
+    *,
+    image_url: Optional[str],
+    fallback: Optional[dict[str, Any]] = None,
+    timeout: Optional[float] = None,
+    max_tokens: Optional[int] = None,
+    response_model: Optional[type[BaseModel]] = None,
+) -> dict[str, Any]:
+    """Run a transient vision request through the operator-selected vision role.
+
+    ``image_url`` may be a short-lived HTTPS URL or a ``data:image/...`` URI.
+    It is passed only to the upstream request and is intentionally excluded
+    from traces, usage metadata, and gateway errors.  With no configured vision
+    role, no key, or an upstream failure this returns the supplied structured
+    fallback tagged ``_mode=mock``/``mock_fallback``.
+    """
+    # Keep this task pinned to the dedicated role.  A vision request must never
+    # silently borrow the ordinary chat model, which may not accept images.
+    cfg = get_config()
+    if "vision" not in cfg.tasks and "vision" not in cfg.task_chains:
+        out = dict(fallback or {})
+        out["_mode"] = "mock"
+        out.setdefault("_provider", "")
+        return out
+    return chat_json(
+        system,
+        user,
+        fallback=fallback,
+        timeout=timeout,
+        max_tokens=max_tokens,
+        task="vision",
+        response_model=response_model,
+        image_url=image_url,
+    )
+
+
+def vision_text(
+    system: str,
+    user: str,
+    *,
+    image_url: Optional[str],
+    fallback: str = "",
+    timeout: Optional[float] = None,
+    max_tokens: Optional[int] = None,
+) -> str:
+    """Text variant of :func:`vision_json` for provider capability probes."""
+    return chat_text(
+        system,
+        user,
+        fallback=fallback,
+        timeout=timeout,
+        max_tokens=max_tokens,
+        task="vision",
+        image_url=image_url,
+    )
 
 
 def _run_json(
@@ -396,6 +511,7 @@ def _run_json(
     task: Optional[str],
     max_tokens: Optional[int] = None,
     response_model: Optional[type[BaseModel]] = None,
+    image_url: Optional[str] = None,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     err = ""
@@ -416,7 +532,7 @@ def _run_json(
                 else:
                     out = _complete_json(
                         system, user, tier=tier, task=task, timeout=timeout,
-                        max_tokens=max_tokens, fallback=fallback, response_model=response_model,
+                        max_tokens=max_tokens, fallback=fallback, response_model=response_model, image_url=image_url,
                     )
                 break
             except ValidationError as exc:
@@ -454,13 +570,14 @@ def chat_text(
     timeout: Optional[float] = None,
     task: Optional[str] = None,
     max_tokens: Optional[int] = None,
+    image_url: Optional[str] = None,
 ) -> str:
     """Gateway text completion. Optional ``task`` overrides tier via route()."""
     if task:
         tier = route(task)
     system, user = _mask_sandbox(system, user)
     with observe(f"llm.{task or 'text'}", kind="generation") as gen:
-        return _run_text(gen, system, user, tier=tier, fallback=fallback, timeout=timeout, task=task, max_tokens=max_tokens)
+        return _run_text(gen, system, user, tier=tier, fallback=fallback, timeout=timeout, task=task, max_tokens=max_tokens, image_url=image_url)
 
 
 def _run_text(
@@ -473,6 +590,7 @@ def _run_text(
     timeout: Optional[float],
     task: Optional[str],
     max_tokens: Optional[int] = None,
+    image_url: Optional[str] = None,
 ) -> str:
     t0 = time.perf_counter()
     err = ""
@@ -487,6 +605,7 @@ def _run_text(
                 system + "\n回答简洁，不要废话。", user,
                 tier=tier.value, task=_task_name(task, tier), kind="text",
                 timeout=timeout, temperature=0.4, max_tokens=max_tokens,
+                image_url=image_url,
             )
             _record_result_meta(res, tier)
             if res.ok:
@@ -565,6 +684,7 @@ def gateway_info() -> dict[str, Any]:
         "routing": cfg,
         "models": get_config().public(),
         "usage": usage.public_snapshot(0)["totals"],
+        "reliability": runtime_reliability(),
         "limits": limiter.stats(),
         "channels": ["web", "feishu", "openclaw_wechat"],
         "confirm_policy": "no_expiry_later_overrides",
@@ -643,6 +763,8 @@ __all__ = [
     "capabilities",
     "chat_json",
     "chat_text",
+    "vision_json",
+    "vision_text",
     "complete",
     "gateway_info",
     "get_llm_override",

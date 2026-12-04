@@ -252,8 +252,94 @@ class HealthConstraintPatch(BaseModel):
         return value
 
 
+class BodyMetricCreate(BaseModel):
+    """Validated input for an append-only body measurement history row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = ""
+    measurement_date: date = Field(default_factory=date.today)
+    weight_kg: float | None = Field(default=None, ge=1, le=500)
+    body_fat_pct: float | None = Field(default=None, ge=0, le=100)
+    waist_cm: float | None = Field(default=None, ge=1, le=300)
+    hip_cm: float | None = Field(default=None, ge=1, le=300)
+    chest_cm: float | None = Field(default=None, ge=1, le=300)
+    arm_cm: float | None = Field(default=None, ge=1, le=150)
+    thigh_cm: float | None = Field(default=None, ge=1, le=200)
+    calf_cm: float | None = Field(default=None, ge=1, le=150)
+    circumferences: dict[str, float] = Field(default_factory=dict, max_length=20)
+    notes: str = Field(default="", max_length=1000)
+    source: Source = "user"
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+    _strict_numbers = field_validator(
+        "weight_kg", "body_fat_pct", "waist_cm", "hip_cm", "chest_cm",
+        "arm_cm", "thigh_cm", "calf_cm", mode="before"
+    )(_strict_number)
+
+    @field_validator("circumferences", mode="before")
+    @classmethod
+    def validate_circumferences(cls, value):
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise ValueError("circumferences 必须是对象")
+        if len(value) > 20:
+            raise ValueError("circumferences 最多包含 20 项")
+        result: dict[str, float] = {}
+        for key, item in value.items():
+            name = _clean_text(str(key), max_length=64, required=True)
+            number = _strict_number(item)
+            if number is None or number <= 0 or number > 300:
+                raise ValueError("围度必须是 0 到 300 之间的有限正数")
+            result[name] = number
+        return result
+
+    @field_validator("notes", "idempotency_key", mode="before")
+    @classmethod
+    def clean_body_metric_text(cls, value, info):
+        return _clean_text(value, max_length=1000 if info.field_name == "notes" else 128, required=True) or ""
+
+    @model_validator(mode="after")
+    def require_measurement(self):
+        standard = (
+            self.weight_kg, self.body_fat_pct, self.waist_cm, self.hip_cm,
+            self.chest_cm, self.arm_cm, self.thigh_cm, self.calf_cm,
+        )
+        if not any(item is not None for item in standard) and not self.circumferences:
+            raise ValueError("至少需要记录一项体重、体脂或围度")
+        return self
+
+
 class ConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_id: str = ""
     confirm: StrictBool = False
+
+
+# Keep P0-2 contracts discoverable from the original fitness schema module.
+from .workout_schemas import (  # noqa: E402,F401
+    ExerciseListResponse,
+    ExerciseResponse,
+    WorkoutDayInput,
+    WorkoutPlanCreate,
+    WorkoutPlanConfirmRequest,
+    WorkoutPlanGenerateRequest,
+    WorkoutPlanPatch,
+    WorkoutPlanResponse,
+    WorkoutPrescriptionInput,
+    WorkoutSessionFinish,
+    WorkoutSessionResponse,
+    WorkoutSessionStart,
+    WorkoutSetLogCreate,
+)
+from .nutrition_schemas import (  # noqa: E402,F401
+    NutritionTargetCalculate,
+    NutritionTargetCreate,
+    NutritionTargetPatch,
+    MealPlanCreate,
+    MealPlanGenerateRequest,
+    MealReplaceRequest,
+    MealLogCreate,
+)

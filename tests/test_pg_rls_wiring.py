@@ -34,7 +34,7 @@ def test_real_private_metadata_compiles_for_postgres():
     from sqlalchemy.schema import CreateTable
     metadata = private_metadata()
     assert PRIVATE_TABLES - metadata.tables.keys() == {"quarantine_markers"}
-    assert ADMIN_TABLES == {"admin_user_flags", "admin_change_log", "admin_tokens", "admin_audit"}
+    assert ADMIN_TABLES == {"admin_user_flags", "admin_change_log", "admin_tokens", "admin_audit", "model_provider_configs"}
     assert ADMIN_TABLES <= metadata.tables.keys()
     for name in (_PRIVATE_TABLES | ADMIN_TABLES) & metadata.tables.keys():
         ddl = str(CreateTable(metadata.tables[name]).compile(dialect=postgresql.dialect()))

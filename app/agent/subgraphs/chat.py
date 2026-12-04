@@ -161,12 +161,51 @@ def node_chat(state: AgentState) -> dict[str, Any]:
 
     t_start = _time.monotonic()
     system = PERSONA + UNTRUSTED_DATA_RULE
+    # Fitness-specific safety runs before model tool selection or generation.
+    # Crisis handling remains authoritative when a message contains both kinds
+    # of signal; otherwise risky health requests receive a fixed hand-off.
+    if msg:
+        from app.fitness.safety import advice as fitness_safety_advice, assess as assess_fitness_safety, record_event as record_fitness_safety
+
+        if not has_crisis_signal(msg):
+            fitness_decision = assess_fitness_safety(msg, strict=True)
+            if fitness_decision.category:
+                record_fitness_safety(uid, "fitness.chat", fitness_decision)
+                safety_reply = fitness_safety_advice(fitness_decision)
+                try:
+                    from app.fitness.knowledge_service import citations_for
+                    facts = citations_for(uid, "安全提示", top_k=3)
+                except Exception:
+                    facts = []
+                safety_reply = {**safety_reply, "knowledge_facts": facts, "citations": facts}
+                return {
+                    "profile": load_profile(state),
+                    "messages": [{"role": "assistant", "content": str(safety_reply["message"])}],
+                    "fitness_safety": fitness_decision.as_dict(),
+                    "knowledge_facts": facts,
+                    "citations": facts,
+                }
     result = intent_result_for(state, msg)
     crisis = (
         bool(state.get("crisis_detected"))
         or result.rule_id == "crisis"
         or (bool(msg) and _llm_risk(msg))
     )
+    selected_fitness = result.rule_id.removeprefix("model_tool:")
+    if not crisis and selected_fitness.startswith("fitness."):
+        from app.agent.fitness_chat import respond as respond_fitness
+
+        fitness_result = respond_fitness(uid, selected_fitness, msg, thread_id=tid)
+        return {
+            "profile": load_profile(state),
+            "messages": fitness_result.get("messages") or [],
+            "fitness_tool": selected_fitness,
+            "fitness_result": fitness_result.get("result"),
+            "fitness_safety": fitness_result.get("safety"),
+            "knowledge_facts": (fitness_result.get("safety") or {}).get("knowledge_facts", []),
+            "citations": (fitness_result.get("safety") or {}).get("citations", []),
+            "fitness_error": fitness_result.get("error"),
+        }
     if not crisis:
         from app.agent.ask_cards import intent_card
 

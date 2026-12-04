@@ -26,6 +26,22 @@
 | --- | --- | --- | --- |
 | `draft_text` | 根据用户的写作请求和档案生成一版草稿 | `read` | 否 |
 
+## 健身 Personal-Agent
+
+健身工具只读取或写入当前登录用户的数据；写入工具要求幂等键，风险请求会先经过安全拦截。
+
+| name | 一句话用途 | 风险等级 | 是否需要确认卡 |
+| --- | --- | --- | --- |
+| `fitness.profile.read` | 读取本人的健身档案、健康约束和目标引用 | `read` | 否 |
+| `fitness.workout.plan.read` | 读取本人的训练计划和动作处方 | `read` | 否 |
+| `fitness.workout.plan.generate` | 生成本人的训练计划草案 | `self_write` | 否 |
+| `fitness.workout.checkin.record` | 记录本人的训练动作完成情况 | `self_write` | 否 |
+| `fitness.nutrition.target.read` | 读取本人的饮食目标和历史版本 | `read` | 否 |
+| `fitness.nutrition.recipe.read` | 读取本人的单日食谱 | `read` | 否 |
+| `fitness.nutrition.recipe.generate` | 生成本人的单日食谱草案 | `self_write` | 否 |
+| `fitness.nutrition.checkin.record` | 记录本人的饮食打卡和完成状态 | `self_write` | 否 |
+| `fitness.weekly_review.generate` | 生成本人的周训练饮食复盘和下周建议 | `read` | 否 |
+
 ## 记忆
 
 下表的 `memory_facts_search` **仅当 `MEMORY_VECTOR_ENABLED` 开启（且用户命中 rollout）时才会出现在工具列表 / `list_tools`；开关关闭时行为与原先一致。**

@@ -31,10 +31,11 @@ class Completion:
 class ProviderError(Exception):
     """Classified upstream failure.
 
-    kind: timeout | connect | rate_limited | server | auth | bad_request | empty | busy | no_key
+    kind: timeout | dns | tls | connect | rate_limited | server | auth_401 | auth_403 |
+    model_not_found | bad_request | empty | busy | no_key
     """
 
-    RETRYABLE = frozenset({"connect", "rate_limited", "server"})
+    RETRYABLE = frozenset({"connect", "dns", "rate_limited", "server"})
 
     def __init__(self, kind: str, message: str = "", *, status: Optional[int] = None, retry_after: Optional[float] = None):
         super().__init__(f"{kind}: {message}" if message else kind)
@@ -120,14 +121,17 @@ def _raise_for_status(resp: httpx.Response) -> None:
     s = resp.status_code
     if s < 400:
         return
-    body = resp.text[:200]
     if s == 429:
-        raise ProviderError("rate_limited", body, status=s, retry_after=_retry_after(resp))
-    if s in (401, 403):
-        raise ProviderError("auth", body, status=s)
+        raise ProviderError("rate_limited", "供应商触发限流", status=s, retry_after=_retry_after(resp))
+    if s == 401:
+        raise ProviderError("auth_401", "凭证未被供应商接受", status=s)
+    if s == 403:
+        raise ProviderError("auth_403", "供应商拒绝访问", status=s)
+    if s == 404:
+        raise ProviderError("model_not_found", "模型或接口不存在", status=s)
     if s >= 500 or s == 408 or s == 529:
-        raise ProviderError("server", body, status=s, retry_after=_retry_after(resp))
-    raise ProviderError("bad_request", body, status=s)
+        raise ProviderError("server", "供应商服务异常", status=s, retry_after=_retry_after(resp))
+    raise ProviderError("bad_request", "供应商拒绝请求", status=s)
 
 
 def _post(spec: ModelSpec, url: str, headers: dict[str, str], body: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -137,8 +141,19 @@ def _post(spec: ModelSpec, url: str, headers: dict[str, str], body: dict[str, An
         resp = client.post(url, json=body, headers=headers, timeout=to)
     except httpx.TimeoutException as e:
         raise ProviderError("timeout", type(e).__name__) from e
+    except httpx.ConnectError as e:
+        detail = " ".join(str(part) for part in (e, e.__cause__, e.__context__) if part)[:320].lower()
+        if any(token in detail for token in ("getaddrinfo", "name or service", "nodename", "temporary failure in name")):
+            kind = "dns"
+        elif "ssl" in detail or "certificate" in detail or "tls" in detail:
+            kind = "tls"
+        else:
+            kind = "connect"
+        raise ProviderError(kind, type(e).__name__) from e
     except httpx.TransportError as e:
-        raise ProviderError("connect", type(e).__name__ + ": " + str(e)[:120]) from e
+        detail = " ".join(str(part) for part in (e, e.__cause__, e.__context__) if part)[:320].lower()
+        kind = "tls" if any(token in detail for token in ("ssl", "certificate", "tls")) else "connect"
+        raise ProviderError(kind, type(e).__name__) from e
     _raise_for_status(resp)
     try:
         return resp.json()
@@ -177,12 +192,22 @@ def call_openai(
     temperature: Optional[float],
     max_tokens: Optional[int],
     logprobs: bool = False,
+    image_url: Optional[str] = None,
 ) -> Completion:
+    # OpenAI-compatible vision endpoints accept a multimodal user message.
+    # The image reference is passed through only for this request; it is never
+    # included in provider errors, usage records or traces.
+    user_content: str | list[dict[str, Any]] = user
+    if image_url:
+        user_content = [
+            {"type": "text", "text": user},
+            {"type": "image_url", "image_url": {"url": image_url}},
+        ]
     body: dict[str, Any] = {
         "model": spec.model,
         "messages": [
             {"role": "system", "content": system},
-            {"role": "user", "content": user},
+            {"role": "user", "content": user_content},
         ],
     }
     if temperature is not None and not locks_temperature(spec):
@@ -228,13 +253,21 @@ def call_anthropic(
     temperature: Optional[float],
     max_tokens: Optional[int],
     logprobs: bool = False,
+    image_url: Optional[str] = None,
 ) -> Completion:
     if logprobs:
         raise ProviderError("unsupported", "logprobs unavailable")
+    user_content: str | list[dict[str, Any]] = user
+    if image_url:
+        # Anthropic supports image content blocks with HTTPS/data references.
+        user_content = [
+            {"type": "text", "text": user},
+            {"type": "image", "source": {"type": "url", "url": image_url}},
+        ]
     body: dict[str, Any] = {
         "model": spec.model,
         "system": system,
-        "messages": [{"role": "user", "content": user}],
+        "messages": [{"role": "user", "content": user_content}],
         "max_tokens": max_tokens or spec.max_tokens or 1024,
     }
     if temperature is not None:

@@ -4,7 +4,7 @@ import { api } from "./api.js?v=__APP_VERSION__";
 import { currentUserId, ensureSession } from "./identity.js?v=__APP_VERSION__";
 import { store } from "./store.js?v=__APP_VERSION__";
 import { initThread } from "./thread.js?v=__APP_VERSION__";
-import { initComposer, focusComposer } from "./composer.js?v=__APP_VERSION__";
+import { initComposer, focusComposer, prefillComposer } from "./composer.js?v=__APP_VERSION__";
 import { initDrawer, loadProfile, resetDrawer } from "./drawer.js?v=__APP_VERSION__";
 import {
   sendComposer,
@@ -33,14 +33,31 @@ function renderDebugBadges() {
   }
   const fast = health.fast || (health.routing && health.routing.fast) || {};
   const strong = health.strong || (health.routing && health.routing.strong) || {};
+  const reliability = health.llm_status || {};
+  const modelLabel = reliability.mode === "live_verified"
+    ? "真实模型已验证"
+    : reliability.mode === "mock_fallback"
+      ? "真实模型不可用，已降级 mock"
+      : reliability.mode === "mock"
+        ? "mock 模式"
+        : "真实调用未验证";
   box.append(
     badge(
-      `llm ${health.llm || "?"} · fast ${fast.provider || "?"}/${fast.model || "?"} · strong ${strong.provider || "?"}/${strong.model || "?"}`,
-      health.llm === "live" ? "is-live" : "is-mock"
+      `模型 ${modelLabel} · fast ${fast.provider || "?"}/${fast.model || "?"} · strong ${strong.provider || "?"}/${strong.model || "?"}`,
+      reliability.mode === "live_verified" ? "is-live" : reliability.mode === "mock_fallback" || reliability.mode === "mock" ? "is-mock" : ""
     ),
     badge(`api ${health.version || "?"} · ui ${VERSION}`),
     badge(`user ${currentUserId()}`)
   );
+}
+
+function renderLlmStatus(status) {
+  const node = $("llmStatus");
+  if (!node) return;
+  const mode = status && status.mode;
+  const visible = mode === "mock" || mode === "mock_fallback";
+  node.hidden = !visible;
+  node.textContent = visible ? (status.message || "当前使用 mock 回退，真实模型尚未成功调用。") : "";
 }
 
 async function loadHealth() {
@@ -50,7 +67,15 @@ async function loadHealth() {
     health = null;
   }
   renderDebugBadges();
+  renderLlmStatus(health && health.llm_status);
 }
+
+window.addEventListener("llm-status", (event) => {
+  const status = event.detail || {};
+  if (health) health.llm_status = status;
+  renderLlmStatus(status);
+  renderDebugBadges();
+});
 
 function startConversation() {
   if (!restoreTranscript()) showHero();
@@ -95,6 +120,8 @@ async function boot() {
   loadProfile();
   await Promise.race([healthReady, new Promise((resolve) => window.setTimeout(resolve, 1500))]);
   startConversation();
+  const prompt = new URLSearchParams(window.location.search).get("prompt");
+  if (prompt) prefillComposer(prompt, "确认内容后发送");
   if (window.matchMedia("(pointer: fine)").matches) focusComposer();
 }
 

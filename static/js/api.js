@@ -240,6 +240,99 @@ export const api = {
       timeout: HEAVY_TIMEOUT,
     });
   },
+  // Fitness user workspace APIs. All calls stay behind the same session
+  // identity and request wrapper, so the server enforces user isolation.
+  fitnessProfile() { return request("/api/fitness/profile"); },
+  updateFitnessProfile(patch) { return request("/api/fitness/profile", { method: "PATCH", json: patch }); },
+  fitnessGoals() { return request("/api/fitness/goals"); },
+  createFitnessGoal(body) { return request("/api/fitness/goals", { method: "POST", json: body }); },
+  updateFitnessGoal(id, body) { return request(`/api/fitness/goals/${enc(id)}`, { method: "PATCH", json: body }); },
+  fitnessConstraints() { return request("/api/fitness/constraints"); },
+  createFitnessConstraint(body) { return request("/api/fitness/constraints", { method: "POST", json: body }); },
+  updateFitnessConstraint(id, body) { return request(`/api/fitness/constraints/${enc(id)}`, { method: "PATCH", json: body }); },
+  bodyMetrics({ startDate = "", endDate = "" } = {}) {
+    const q = new URLSearchParams(); if (startDate) q.set("start_date", startDate); if (endDate) q.set("end_date", endDate);
+    return request(`/api/fitness/body-metrics${q.toString() ? `?${q}` : ""}`);
+  },
+  createBodyMetric(body) { return request("/api/fitness/body-metrics", { method: "POST", json: body }); },
+  healthData({ start = "", end = "", dataType = "", provider = "", includeRevoked = false } = {}) {
+    const q = new URLSearchParams(); if (start) q.set("start", start); if (end) q.set("end", end); if (dataType) q.set("data_type", dataType); if (provider) q.set("provider", provider); if (includeRevoked) q.set("include_revoked", "true");
+    return request(`/api/fitness/health-data${q.toString() ? `?${q}` : ""}`);
+  },
+  createHealthData(body) { return request("/api/fitness/health-data", { method: "POST", json: body }); },
+  importHealthData(body) { return request("/api/fitness/health-data/import", { method: "POST", json: body }); },
+  revokeHealthData(id, body = {}) { return request(`/api/fitness/health-data/${enc(id)}/revoke`, { method: "POST", json: body }); },
+  deleteHealthData(id, body = {}) { return request(`/api/fitness/health-data/${enc(id)}`, { method: "DELETE", json: body }); },
+  healthDataStatus() { return request("/api/fitness/health-data/status"); },
+  healthDataProviders() { return this.healthDataStatus(); },
+  healthDataConnections() { return request("/api/fitness/health-data/connections"); },
+  createHealthDataConnection(body) { return request("/api/fitness/health-data/connections", { method: "POST", json: body }); },
+  updateHealthDataConnection(id, body) { return request(`/api/fitness/health-data/connections/${enc(id)}`, { method: "PATCH", json: body }); },
+  syncHealthData(connectionId, body) { return request(`/api/fitness/health-data/connections/${enc(connectionId)}/sync`, { method: "POST", json: body, timeout: HEAVY_TIMEOUT }); },
+  healthDataSyncs(connectionId) { return request(`/api/fitness/health-data/connections/${enc(connectionId)}/syncs`); },
+  revokeHealthDataConnection(connectionId) { return request(`/api/fitness/health-data/connections/${enc(connectionId)}/revoke`, { method: "POST", json: { confirm: true } }); },
+  retryHealthDataSync(syncId, body) { return request(`/api/fitness/health-data/syncs/${enc(syncId)}/retry`, { method: "POST", json: body, timeout: HEAVY_TIMEOUT }); },
+  // Legacy route names are kept as documentation markers for older clients;
+  // the active wrappers above use the connection-scoped P2-4 routes.
+  _legacyHealthDataRoutes: ["/api/fitness/health-data/providers", "/api/fitness/health-data/sync"],
+  currentWorkoutPlan() { return request("/api/fitness/workout-plans/current"); },
+  generateWorkoutPlan(body) { return request("/api/fitness/workout-plans/generate", { method: "POST", json: body, timeout: HEAVY_TIMEOUT }); },
+  confirmWorkoutPlan(body) { return request("/api/fitness/workout-plans/confirm", { method: "POST", json: body, timeout: HEAVY_TIMEOUT }); },
+  startWorkoutSession(body) { return request("/api/fitness/workout-sessions", { method: "POST", json: body }); },
+  workoutSession(id) { return request(`/api/fitness/workout-sessions/${enc(id)}`); },
+  logWorkoutSet(id, body) { return request(`/api/fitness/workout-sessions/${enc(id)}/sets`, { method: "POST", json: body }); },
+  finishWorkoutSession(id, body) { return request(`/api/fitness/workout-sessions/${enc(id)}/finish`, { method: "POST", json: body }); },
+  nutritionTargets() { return request("/api/fitness/nutrition/targets"); },
+  createNutritionTarget(body) { return request("/api/fitness/nutrition/targets", { method: "POST", json: body }); },
+  updateNutritionTarget(id, body) { return request(`/api/fitness/nutrition/targets/${enc(id)}`, { method: "PATCH", json: body }); },
+  ingredients({ q = "", category = "" } = {}) {
+    const params = new URLSearchParams(); if (q) params.set("q", q); if (category) params.set("category", category);
+    return request(`/api/fitness/ingredients${params.toString() ? `?${params}` : ""}`);
+  },
+  mealPlans(date = "") { return request(`/api/fitness/meal-plans${date ? `?plan_date=${enc(date)}` : ""}`); },
+  mealPlan(id) { return request(`/api/fitness/meal-plans/${enc(id)}`); },
+  generateMealPlan(body) { return request("/api/fitness/recipes/generate", { method: "POST", json: body, timeout: HEAVY_TIMEOUT }); },
+  replaceMealIngredient(id, body) { return request(`/api/fitness/meal-plans/${enc(id)}/replace-ingredient`, { method: "POST", json: body }); },
+  mealLogs(date = "") { return request(`/api/fitness/meal-logs${date ? `?date=${enc(date)}` : ""}`); },
+  createMealLog(body) { return request("/api/fitness/meal-logs", { method: "POST", json: body }); },
+  mealSummary(date) { return request(`/api/fitness/meal-logs/summary?date=${enc(date)}`); },
+  // Food image recognition keeps only a user-scoped reference/hash on the
+  // server.  Recognition returns an editable draft; the confirm call is the
+  // only endpoint that can create an official meal check-in.
+  createFoodImage(body) { return request("/api/fitness/food-images", { method: "POST", json: body }); },
+  foodImage(id) { return request(`/api/fitness/food-images/${enc(id)}`); },
+  recognizeFoodImage(id, body = {}) { return request(`/api/fitness/food-images/${enc(id)}/recognize`, { method: "POST", json: body, timeout: HEAVY_TIMEOUT }); },
+  foodRecognitionDraft(id) { return request(`/api/fitness/food-recognition-drafts/${enc(id)}`); },
+  confirmFoodRecognitionDraft(id, body) { return request(`/api/fitness/food-recognition-drafts/${enc(id)}/confirm`, { method: "POST", json: body }); },
+  weeklyFitnessReview({ startDate = "", endDate = "" } = {}) {
+    const params = new URLSearchParams(); if (startDate) params.set("start_date", startDate); if (endDate) params.set("end_date", endDate);
+    return request(`/api/fitness/weekly-review${params.toString() ? `?${params}` : ""}`);
+  },
+  fitnessReminderSettings() { return request("/api/fitness/reminders/settings"); },
+  updateFitnessReminderSettings(body) { return request("/api/fitness/reminders/settings", { method: "PATCH", json: body }); },
+  fitnessReminders({ status = "", startDate = "", endDate = "" } = {}) {
+    const params = new URLSearchParams(); if (status) params.set("status", status); if (startDate) params.set("date_from", startDate); if (endDate) params.set("date_to", endDate);
+    return request(`/api/fitness/reminders${params.toString() ? `?${params}` : ""}`);
+  },
+  fitnessReminderTodos({ status = "pending" } = {}) {
+    // The server returns active in-app todos as one user-scoped collection;
+    // filtering is kept in the workspace so completed history can still be
+    // shown alongside the active inbox.
+    return request("/api/fitness/reminders/todos");
+  },
+  updateFitnessReminderStatus(id, status, body = {}) { return request(`/api/fitness/reminders/${enc(id)}/status`, { method: "POST", json: { ...body, status } }); },
+  cancelFitnessReminder(id, body = {}) { return request(`/api/fitness/reminders/${enc(id)}/cancel`, { method: "POST", json: body }); },
+  retryFitnessReminder(id, body = {}) { return request(`/api/fitness/reminders/${enc(id)}/retry`, { method: "POST", json: body }); },
+  tickFitnessReminders() { return request("/api/fitness/reminders/tick", { method: "POST", json: {} }); },
+  notificationChannels() { return request("/api/fitness/notifications/channels"); },
+  pauseNotificationChannel(channel) { return request(`/api/fitness/notifications/channels/${enc(channel)}/pause`, { method: "POST", json: {} }); },
+  resumeNotificationChannel(channel) { return request(`/api/fitness/notifications/channels/${enc(channel)}/resume`, { method: "POST", json: {} }); },
+  testNotificationChannel(channel, body = {}) { return request(`/api/fitness/notifications/channels/${enc(channel)}/test`, { method: "POST", json: body }); },
+  _legacyNotificationRoutes: ["/api/fitness/reminders/channels", "/pause", "/resume", "/test"],
+  knowledgeSearch({ q = "", knowledgeBase = "", mode = "hybrid", topK = 5, threshold = "" } = {}) {
+    const params = new URLSearchParams(); if (q) params.set("q", q); if (knowledgeBase) params.set("knowledge_base", knowledgeBase); if (mode) params.set("mode", mode); if (topK) params.set("top_k", String(topK)); if (threshold !== "") params.set("threshold", String(threshold));
+    return request(`/api/fitness/knowledge/search?${params}`);
+  },
   memory({ q = "", limit = 15 } = {}) {
     return request(`/api/memory/${enc(currentUserId())}?limit=${limit}&q=${enc(q)}`);
   },

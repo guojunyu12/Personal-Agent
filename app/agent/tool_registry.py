@@ -507,6 +507,7 @@ def ensure_defaults():
         "app.agent.memory", "app.agent.memory.episodic", "app.agent.memory.summary", "app.agent.memory.card",
         "app.agent.memory.retrieval",
         "app.agent.proactive.jobs", "app.agent.schedules.tools",
+        "app.fitness.agent_tools",
     ):
         importlib.import_module(module)
     for name, spec in _DECLARED.items():

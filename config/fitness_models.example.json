@@ -1,0 +1,51 @@
+{
+  "_comment": "This is a secret-free example. api_key_env contains an environment variable name, never an API key value.",
+  "_copy_to": "config/fitness_models.json",
+  "providers": {
+    "deepseek": {
+      "protocol": "openai",
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key_env": "DEEPSEEK_API_KEY"
+    },
+    "vision_provider": {
+      "protocol": "openai",
+      "base_url": "https://YOUR_VISION_PROVIDER_HOST/v1",
+      "api_key_env": "VISION_PROVIDER_API_KEY"
+    },
+    "embedding_provider": {
+      "protocol": "openai",
+      "base_url": "https://YOUR_EMBEDDING_PROVIDER_HOST/v1",
+      "api_key_env": "EMBEDDING_PROVIDER_API_KEY"
+    }
+  },
+  "models": {
+    "fitness-main": {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "timeout": 60
+    },
+    "fitness-vision": {
+      "provider": "vision_provider",
+      "model": "YOUR_VISION_MODEL",
+      "timeout": 60
+    },
+    "fitness-embedding": {
+      "provider": "embedding_provider",
+      "model": "YOUR_EMBEDDING_MODEL",
+      "timeout": 30
+    }
+  },
+  "tiers": {
+    "fast": ["fitness-main"],
+    "strong": ["fitness-main"]
+  },
+  "tasks": {
+    "chat": "fast",
+    "tool_selection": "fast",
+    "summary": "fast",
+    "vision": "fitness-vision"
+  },
+  "embedding_tasks": {
+    "memory_embed": "fitness-embedding"
+  }
+}

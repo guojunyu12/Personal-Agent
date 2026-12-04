@@ -43,5 +43,5 @@ with patch('app.feature_flags.memory_vector_enabled', return_value=True):
     assert sorted(rows) == sorted(expected)
     assert len(rows) == len(set(rows)) == len(tools)
     assert re.findall(r"^## (.+)$", document, re.MULTILINE) == [
-        "档案", "写作", "记忆", "提醒和定时任务", "其他",
+        "档案", "写作", "健身 Personal-Agent", "记忆", "提醒和定时任务", "其他",
     ]

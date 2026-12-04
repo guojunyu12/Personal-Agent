@@ -143,6 +143,11 @@ class GatewayConfig:
         task = task.strip().lower()
         ids = self.task_chains.get(task)
         target = self.tasks.get(task)
+        # Vision is an opt-in role.  If operations have not selected a vision
+        # model, never send the image to the ordinary text model chain; the
+        # gateway will return the caller's safe mock/manual fallback instead.
+        if task == "vision" and ids is None and target is None:
+            return []
         if ids is None and target in self.models:
             ids = [target, "fast", "strong"]
         if ids is None:
@@ -366,6 +371,47 @@ def _validate(cfg: GatewayConfig) -> None:
             raise ConfigError(f"task {task!r} has an empty or undeclared model chain")
 
 
+def _merge_admin_defaults(cfg: GatewayConfig) -> None:
+    """Overlay operator-selected model roles without exposing credentials.
+
+    Environment/file configuration remains the compatibility baseline. An
+    operator-selected database row is prepended to the relevant chain; rows
+    without a configured key are retained in the public registry but skipped
+    by the normal executor, so the existing mock/fallback behavior remains.
+    """
+    try:
+        from app.admin.model_config import runtime_defaults
+
+        selected = runtime_defaults()
+    except Exception:
+        return
+    for role, raw in selected.items():
+        mid = f"admin-config-{raw['id']}"
+        spec = ModelSpec(
+            id=mid,
+            model=str(raw["model_name"]),
+            protocol=PROTOCOL_OPENAI,
+            base_url=str(raw["base_url"]).rstrip("/"),
+            api_key_env=tuple(
+                item.strip() for item in str(raw.get("api_key_env") or "").split(",") if item.strip()
+            ),
+            vendor=str(raw.get("provider_name") or ""),
+            timeout=_float_or_none(raw.get("timeout_seconds")),
+            limit_group=f"admin:{raw['id']}",
+        )
+        cfg.models[mid] = spec
+        if role == "main":
+            cfg.tiers["fast"] = [mid, *[item for item in cfg.tiers.get("fast", []) if item != mid]]
+            cfg.tiers["strong"] = [mid, *[item for item in cfg.tiers.get("strong", []) if item != mid]]
+        elif role == "embedding":
+            cfg.embedding_tasks["memory_embed"] = mid
+        elif role == "vision":
+            cfg.tasks["vision"] = mid
+            cfg.task_chains["vision"] = [mid]
+    if selected:
+        cfg.sources.append("admin_db")
+
+
 def build_config() -> GatewayConfig:
     models, tiers = _legacy_models()
     cfg = GatewayConfig(models=models, tiers=tiers, tasks=dict(DEFAULT_TASK_TIERS), sources=["legacy_env"])
@@ -385,6 +431,7 @@ def build_config() -> GatewayConfig:
         if _env(name):
             cfg.task_chains[task] = [s.strip() for s in _env(name).split(",") if s.strip()]
             cfg.sources.append(f"env:{name}")
+    _merge_admin_defaults(cfg)
     _validate(cfg)
     return cfg
 

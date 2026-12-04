@@ -29,6 +29,13 @@ _PRIVATE_TABLES = {
     "user_schedules", "user_schedule_runs", "user_schedule_proposals", "user_activity",
     "proactive_items", "proactive_runs", "memory_facts", "memory_migration_receipts", "turn_results",
     "fitness_profiles", "fitness_goals", "health_constraints",
+    "fitness_body_metrics",
+    "fitness_health_data", "fitness_health_data_import_failures", "fitness_health_provider_connections", "fitness_health_data_sync_jobs",
+    "workout_plans", "workout_plan_drafts", "workout_days", "workout_prescriptions", "workout_sessions", "workout_set_logs",
+    "nutrition_targets", "meal_plans", "meal_plan_meals", "meal_items", "meal_logs",
+    "food_image_references", "food_recognition_drafts",
+    "fitness_knowledge_documents", "fitness_knowledge_chunks",
+    "fitness_reminder_settings", "fitness_reminders", "fitness_notification_channels", "fitness_notification_deliveries",
 }
 
 
@@ -50,6 +57,11 @@ def related_predicate(model, uid):
 
 def private_model(model):
     return owner_column(model) is not None or related_owner(model) is not None
+
+
+def _public_knowledge_model(model) -> bool:
+    table = getattr(model, "__table__", None)
+    return getattr(table, "name", None) in {"fitness_knowledge_documents", "fitness_knowledge_chunks"}
 
 
 def check_related_owner(session, row):
@@ -89,7 +101,7 @@ class ScopedSession(Session):
             raise NotFound()
         column = owner_column(model)
         mappings = list(mappings)
-        if column is not None:
+        if column is not None and not _public_knowledge_model(model):
             uid = current_user()
             if uid is not None and any(row.get(column.key) != uid for row in mappings):
                 raise NotFound()
@@ -111,7 +123,8 @@ class ScopedSession(Session):
             column = owner_column(type(obj))
             if column is not None:
                 uid = current_user()
-                if uid is not None and (inspect(obj).key is not None or getattr(obj, column.key) != uid):
+                owner = getattr(obj, column.key)
+                if uid is not None and (inspect(obj).key is not None or (owner != uid and not (_public_knowledge_model(type(obj)) and owner is None))):
                     raise NotFound()
         return super().bulk_save_objects(objects, **kwargs)
 
@@ -119,7 +132,7 @@ class ScopedSession(Session):
         column = owner_column(type(instance))
         if column is not None:
             uid = current_user()
-            if uid is not None and getattr(instance, column.key) != uid:
+            if uid is not None and getattr(instance, column.key) not in ({uid, None} if _public_knowledge_model(type(instance)) else {uid}):
                 raise NotFound()
         if related_owner(type(instance)):
             check_related_owner(self, instance)
@@ -135,7 +148,7 @@ class ScopedSession(Session):
             except NotFound:
                 return None
         if row is not None and column is not None and uid is not None:
-            if getattr(row, column.key) != uid:
+            if getattr(row, column.key) not in ({uid, None} if _public_knowledge_model(entity) else {uid}):
                 return None
         return row
 
@@ -220,7 +233,8 @@ def scope_statement(state):
         if sync_mapper is not None:
             column = owner_column(sync_mapper.class_)
             if column is not None:
-                statement = statement.where(column == uid)
+                predicate = (column.is_(None) | (column == uid)) if _public_knowledge_model(sync_mapper.class_) else (column == uid)
+                statement = statement.where(predicate)
             elif related_owner(sync_mapper.class_):
                 statement = statement.where(related_predicate(sync_mapper.class_, uid))
         for mapper in Base.registry.mappers:
@@ -229,8 +243,9 @@ def scope_statement(state):
                 statement = statement.options(with_loader_criteria(
                     mapper.class_, related_predicate(mapper.class_, uid), include_aliases=True))
             if column is not None:
+                predicate = (column.is_(None) | (column == uid)) if _public_knowledge_model(mapper.class_) else (column == uid)
                 statement = statement.options(with_loader_criteria(
-                    mapper.class_, column == uid, include_aliases=True))
+                    mapper.class_, predicate, include_aliases=True))
     elif state.is_insert:
         if related_owner(state.bind_mapper.class_):
             raise NotFound()  # Use ORM flush to validate the parent owner.
@@ -259,6 +274,8 @@ def scope_statement(state):
             if owner is None:
                 owner = next((v for k, v in values.items() if getattr(k, "key", k) == column.key), None)
                 owner = getattr(owner, "value", owner)
+            if _public_knowledge_model(state.bind_mapper.class_) and owner is None:
+                continue
             if not isinstance(owner, str) or owner != uid:
                 raise NotFound()
     elif state.is_update or state.is_delete:
@@ -297,6 +314,11 @@ def scope_flush(session, flush_context, instances):
     uid = current_user()
     if uid is None:
         return
+    # Knowledge indexing needs one transaction-local marker: a public
+    # document is inserted, flushed to obtain its id, then its chunks/status
+    # are populated. The marker allows only that service operation to finish
+    # the public row update; ordinary user updates remain blocked.
+    public_knowledge_writes = session.info.get("fitness_knowledge_public_writes", set())
     for row in rows:
         if related_owner(type(row)):
             check_related_owner(session, row)
@@ -306,7 +328,14 @@ def scope_flush(session, flush_context, instances):
         column = owner_column(type(row))
         if column is not None:
             history = inspect(row).attrs[column.key].history
-            if getattr(row, column.key) != uid or (row not in session.new and history.has_changes()):
+            owner = getattr(row, column.key)
+            public_write = (
+                _public_knowledge_model(type(row))
+                and owner is None
+                and (row in session.new or getattr(row, "id", None) in public_knowledge_writes)
+            )
+            if ((owner != uid and not public_write)
+                    or (row not in session.new and history.has_changes() and not public_write)):
                 raise NotFound()
 
 

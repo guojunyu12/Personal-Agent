@@ -71,6 +71,16 @@ body.chat-app {
   flex-direction: column;
   position: relative;
 }
+.llm-status {
+  width: min(var(--log-width), calc(100% - 40px));
+  margin: 10px auto 0;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--warning, #b7791f) 35%, var(--border));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--warning, #b7791f) 8%, var(--surface));
+  color: var(--text-secondary);
+  font-size: 13px;
+}
 .log-scroll {
   position: relative;
   overflow-anchor: none;

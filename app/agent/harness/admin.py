@@ -46,6 +46,7 @@ ALL_SCOPES = (
     "traces:read", "audit:read", "feedback:write", "users:read", "users:write",
     "prompts:read", "prompts:write", "prompts:publish",
     "routes:read", "routes:write", "routes:publish",
+    "models:read", "models:write", "models:test",
 )
 
 

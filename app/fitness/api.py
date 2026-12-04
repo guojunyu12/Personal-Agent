@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 
 from app.auth import require_user
 from app.data_access import NotFound, user_scope
 from app.models import ApiResponse
 
 from . import service
+from . import review as review_service
 from .schemas import (
     ConfirmRequest,
     FitnessGoalCreate,
@@ -16,6 +19,7 @@ from .schemas import (
     FitnessProfilePatch,
     HealthConstraintCreate,
     HealthConstraintPatch,
+    BodyMetricCreate,
 )
 
 router = APIRouter(prefix="/api/fitness", tags=["fitness"])
@@ -129,3 +133,53 @@ def delete_constraint(constraint_id: int, body: ConfirmRequest = Body(default=Co
     except NotFound as exc:
         raise _not_found(exc) from exc
     return ApiResponse(status="health_constraint_deleted", data={"id": constraint_id})
+
+
+@router.post("/body-metrics", status_code=status.HTTP_201_CREATED)
+def create_body_metric(body: BodyMetricCreate, uid: str = Depends(require_user)) -> ApiResponse:
+    try:
+        result, created = _run_scoped(uid, service.create_body_metric, uid, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return ApiResponse(
+        status="fitness_body_metric",
+        data={"metric": result, "idempotent_replay": not created},
+    )
+
+
+@router.get("/body-metrics")
+def body_metrics(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    uid: str = Depends(require_user),
+) -> ApiResponse:
+    try:
+        result = _run_scoped(uid, service.list_body_metrics, uid, start_date=start_date, end_date=end_date)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return ApiResponse(status="fitness_body_metrics", data={"metrics": result})
+
+
+@router.get("/body-metrics/{metric_id}")
+def body_metric(metric_id: int, uid: str = Depends(require_user)) -> ApiResponse:
+    try:
+        result = _run_scoped(uid, service.get_body_metric, uid, metric_id)
+    except NotFound as exc:
+        raise _not_found(exc) from exc
+    return ApiResponse(status="fitness_body_metric", data={"metric": result})
+
+
+@router.get("/weekly-review")
+def weekly_review(
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    uid: str = Depends(require_user),
+) -> ApiResponse:
+    """Return a user-scoped seven-day review for the fitness dashboard."""
+    end = end_date or date.today()
+    start = start_date or (end - timedelta(days=6))
+    try:
+        result = _run_scoped(uid, review_service.generate_weekly_review, uid, start, end)
+    except ValueError as exc:
+        raise HTTPException(422, detail={"code": "invalid_review_period", "message": str(exc)}) from exc
+    return ApiResponse(status="fitness_weekly_review", data={"review": result})

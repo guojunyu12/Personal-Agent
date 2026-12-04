@@ -273,6 +273,7 @@ function errorReply(data, messages) {
 
 function handleChat(res, owner, revision) {
   const data = res.data || {};
+  if (data.llm_status) window.dispatchEvent(new CustomEvent("llm-status", { detail: data.llm_status }));
   const status = res.status || "";
   if (revision !== displayRevision) {
     toast("档案刚更新过，这条回复已失效，请重新发送。");

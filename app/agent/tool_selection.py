@@ -26,6 +26,15 @@ TOOL_ROUTES = {
     "fetch_feed": "chat",
     "get_hn": "chat",
     "search_social": "chat",
+    "fitness.profile.read": "chat",
+    "fitness.workout.plan.read": "chat",
+    "fitness.workout.plan.generate": "chat",
+    "fitness.workout.checkin.record": "chat",
+    "fitness.nutrition.target.read": "chat",
+    "fitness.nutrition.recipe.read": "chat",
+    "fitness.nutrition.recipe.generate": "chat",
+    "fitness.nutrition.checkin.record": "chat",
+    "fitness.weekly_review.generate": "chat",
 }
 MIN_CONFIDENCE = 0.8
 
@@ -47,6 +56,17 @@ def select_tool(message: str) -> Selection | None:
         return None
     tier = llm_gateway.route("tool_selection")
     if not llm_gateway.has_llm(tier):
+        # Fitness keeps a small deterministic offline adapter so the chat to
+        # tool to database path remains usable when no provider is configured.
+        # Other tools retain their existing no-model behavior.
+        try:
+            from app.agent.fitness_chat import heuristic_tool
+
+            name = heuristic_tool(message)
+        except Exception:
+            name = None
+        if name:
+            return Selection(name, TOOL_ROUTES[name], 0.99)
         return None
     catalog = [item for item in tool_registry.list_tools() if item["name"] in TOOL_ROUTES]
     names = {item["name"] for item in catalog}
